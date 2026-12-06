@@ -202,7 +202,8 @@ trait TreeDiff {
 
 impl TreeDiff for Diff {
     fn speedtree(self) -> Diff {
-        tree_families(self.family(&SPEEDTREE).family(&crt::CRT))
+        // `operator new`'s MemoryManager getter is draw_f's.
+        tree_families(self.family(&SPEEDTREE).family(&crt::CRT)).goes_by_address(&[0x0040_1020])
     }
 
     fn speedtree_doubling_atan2(self) -> Diff {

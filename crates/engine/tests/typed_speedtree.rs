@@ -433,6 +433,8 @@ impl Tree for Diff {
         self.family(&speedtree::SPEEDTREE)
             .family(&leaf::LEAVES)
             .family(&crt::CRT)
+            // `operator new`'s MemoryManager getter is draw_f's.
+            .goes_by_address(&[0x0040_1020])
             .ignore_calls(&CRT_IN_PLACE)
             .max_calls(20_000)
     }

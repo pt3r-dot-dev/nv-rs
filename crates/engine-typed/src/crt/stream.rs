@@ -516,9 +516,9 @@ fn piob_stream(e: &Engine, offset: u32) -> u32 {
 /// slots 3 to 19 (`__mtinitlocknum` of 0x10 + slot; a failure ends the search with none), is
 /// locked (`_lock_file2`) and taken when it is still not in use, else unlocked
 /// (`_unlock_file2`). The stream taken keeps only `_IOLOCKED`, and gets a cleared count, base,
-/// pointer and temporary name and the handle -1. `_unlock(1)` (the `__finally` block at
-/// `00ed8630`) ends it. The exe's SEH frame (`__SEH_prolog4`, `__SEH_epilog4`) only runs that
-/// block, so it isn't made here.
+/// pointer and temporary name and the handle -1. The `__finally` block (`00ed8630`, `_unlock(1)`)
+/// ends it, called as the exe calls it at `00ed8620`; the SEH frame (`__SEH_prolog4`,
+/// `__SEH_epilog4`) isn't made here.
 pub fn getstream(e: &mut Engine) -> Ptr {
     let mut found = 0u32;
     typed_call!(FAMILY, 0x00ed_df39, super::threads::lock(e, 1u32));
@@ -595,7 +595,7 @@ pub fn getstream(e: &mut Engine) -> Ptr {
         e.mem.set_u32(found + 0x1c, 0);
         e.mem.set_u32(found + 0x10, u32::MAX);
     }
-    typed_call!(FAMILY, 0x00ed_de5f, super::threads::unlock(e, 1u32));
+    typed_call!(FAMILY, 0x00ed_8630, super::glue::getstream_finally(e));
     Ptr::new(found)
 }
 

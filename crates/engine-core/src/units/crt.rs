@@ -6046,8 +6046,8 @@ pub fn flsbuf(e: &mut Engine, character: u32, stream: Ptr) -> i32 {
     e.mem.set_u32(stream + 4, 0);
     let mut written = 0i32;
     if flags & 0x10c == 0 {
-        let iob = e.call(IOB_FUNC, &args![]).u32();
-        let standard = stream == iob.wrapping_add(0x20) || stream == iob.wrapping_add(0x40);
+        let standard = stream == e.call(IOB_FUNC, &args![]).u32().wrapping_add(0x20)
+            || stream == e.call(IOB_FUNC, &args![]).u32().wrapping_add(0x40);
         if !standard || e.call(0x00ee_2145, &args![handle]).u32() == 0 {
             e.call(0x00ed_ecf7, &args![stream]);
         }

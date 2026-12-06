@@ -81,6 +81,7 @@ fn runtime_world(e: &mut Engine) {
 fn operator_new() {
     Diff::new(entry!(0x0040_1000, crt_a::operator_new(u32) -> Ptr))
         .common()
+        .family(&engine_typed::draw_f::DRAW_F)
         .inputs(&[Input::Of(&[0, 1, 0x10, 0x1000])])
         .setup(|e, case| {
             runtime_world(e);

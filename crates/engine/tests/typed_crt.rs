@@ -2219,6 +2219,7 @@ fn crta_unlock_c() {
 fn crta_operator_new() {
     Diff::new(entry!(0x0040_1000, crt_a::operator_new(u32) -> Ptr))
         .common()
+        .family(&engine_typed::draw_f::DRAW_F)
         .inputs(&[Input::Word])
         .setup(|e, case| {
             world(e);

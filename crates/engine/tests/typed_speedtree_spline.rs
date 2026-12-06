@@ -48,6 +48,9 @@ impl SpeedtreeCases for Diff {
             .family(&CRT)
             .family(&FORMS)
             .family(&leaf::LEAVES)
+            // `operator new` gets the `MemoryManager` from `00401020` (draw_f, whose
+            // `operator delete` these tests stand in for); typed_crt runs it directly.
+            .goes_by_address(&[0x0040_1020])
             // The Forms natives inline these string and allocator members.
             .ignore_calls(&[
                 0x0044_a7b0,

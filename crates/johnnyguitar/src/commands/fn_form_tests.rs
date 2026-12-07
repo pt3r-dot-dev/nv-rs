@@ -161,15 +161,12 @@ fn equip_type_is_set_on_the_object() {
     const NO: u32 = 0x0fff_0024;
     e.register(YES, |_, _| 1u32.into_ret());
     e.register(NO, |_, _| 0u32.into_ret());
-    // Weapon-like objects (an object, not a reference) and a reference.
+    // A weapon-like object, a reference and another form (each answering `IsReference`).
     let object_vtable = e.mem.alloc(0x200);
-    e.mem.set_u32(object_vtable + 0xe8, YES);
     e.mem.set_u32(object_vtable + 0xf0, NO);
     let reference_vtable = e.mem.alloc(0x200);
-    e.mem.set_u32(reference_vtable + 0xe8, NO);
     e.mem.set_u32(reference_vtable + 0xf0, YES);
     let other_vtable = e.mem.alloc(0x200);
-    e.mem.set_u32(other_vtable + 0xe8, YES);
     e.mem.set_u32(other_vtable + 0xf0, NO);
     // The cast: the object's equip type at +0xC4 for the weapon class, none for others.
     e.register_double(0x00ec_43fb, move |e, a| {
@@ -224,10 +221,12 @@ fn items(e: &Engine, head: u32) -> Vec<u32> {
     out
 }
 
-/// ClearArmorAltTexture: -1 clears the model's list (`ClearTexSwapList`, its stand-in empties
-/// it); an index takes that swap's node out of the list, freeing the next node (whose item it
-/// takes) and the swap, or emptying the last node. Models 1 to 4 are the biped and world ones at
-/// +0x7C, +0x9C, +0xBC, +0xDC.
+/// ClearArmorAltTexture: -1 empties the model's list (the head node's item and link cleared, the
+/// other nodes freed, not the swaps); an index takes the swap of that index out of the list as
+/// the release's `tList::Remove` does (a node behind the head is unlinked from the node before it
+/// and freed; the head takes its next node's item and link and that node is freed), not freeing
+/// the swap; the result 1, or 0 for an index no swap has.
+/// Models 1 to 4 are the biped and world ones at +0x7C, +0x9C, +0xBC, +0xDC.
 #[test]
 fn armor_alt_texture_clears_or_removes() {
     let mut e = engine(true);
@@ -238,21 +237,20 @@ fn armor_alt_texture_clears_or_removes() {
         f.borrow_mut().push(a[1]);
         Ret::default()
     });
-    e.register(0x0048_ade0, |e, a| {
-        e.mem.set_u32(a[0] + 0x18, 0);
-        e.mem.set_u32(a[0] + 0x1c, 0);
-        Ret::default()
-    });
     let armor = new_form(&mut e, 0x190, VTBL_ARMOR, ARMO);
     script_ref(&mut e, 1, armor);
 
-    // -1: the male world model's list cleared.
+    // -1: the male world model's list of two emptied.
     let world = armor + 0xbc;
-    let s = swap(&mut e, 4);
-    e.mem.set_u32(world + 0x18, s);
+    let (w0, w1) = (swap(&mut e, 4), swap(&mut e, 5));
+    let wn = e.mem.alloc(8);
+    e.mem.set_u32(world + 0x18, w0);
+    e.mem.set_u32(world + 0x1c, wn);
+    e.mem.set_u32(wn, w1);
     let r = call(&mut e, CLEAR_ARMOR_ALT_TEXTURE, &[form(1), int(3), int(-1)]);
     assert_eq!(r.1, 1.0);
     assert_eq!(items(&e, world + 0x18), [0]);
+    assert_eq!(*freed.borrow(), [wn]);
 
     // An index: the female biped model's list of three.
     let biped = armor + 0x9c;
@@ -267,16 +265,28 @@ fn armor_alt_texture_clears_or_removes() {
         call(&mut e, CLEAR_ARMOR_ALT_TEXTURE, &[form(1), int(2), int(1)]).1,
         1.0
     );
+    // The middle node, behind the head: unlinked and freed.
     assert_eq!(items(&e, biped + 0x18), [s0, s2]);
-    assert_eq!(*freed.borrow(), [n2, s1]);
-    call(&mut e, CLEAR_ARMOR_ALT_TEXTURE, &[form(1), int(2), int(2)]);
-    assert_eq!(items(&e, biped + 0x18), [s0, 0]);
-    assert_eq!(*freed.borrow(), [n2, s1, s2]);
-    // No such index: the result 1, nothing freed.
+    assert_eq!(*freed.borrow(), [wn, n1]);
+    // The last node, behind the head: unlinked and freed.
     assert_eq!(
-        call(&mut e, CLEAR_ARMOR_ALT_TEXTURE, &[form(1), int(2), int(9)]).1,
+        call(&mut e, CLEAR_ARMOR_ALT_TEXTURE, &[form(1), int(2), int(2)]).1,
         1.0
     );
+    assert_eq!(items(&e, biped + 0x18), [s0]);
+    assert_eq!(*freed.borrow(), [wn, n1, n2]);
+    // No such index: the result 0, nothing freed.
+    assert_eq!(
+        call(&mut e, CLEAR_ARMOR_ALT_TEXTURE, &[form(1), int(2), int(9)]).1,
+        0.0
+    );
+    assert_eq!(freed.borrow().len(), 3);
+    // The head's own swap, alone: the head loses its item.
+    assert_eq!(
+        call(&mut e, CLEAR_ARMOR_ALT_TEXTURE, &[form(1), int(2), int(0)]).1,
+        1.0
+    );
+    assert_eq!(items(&e, biped + 0x18), [0]);
     assert_eq!(freed.borrow().len(), 3);
     // Another model or not an armor: 0.
     assert_eq!(
@@ -289,25 +299,29 @@ fn armor_alt_texture_clears_or_removes() {
         call(&mut e, CLEAR_ARMOR_ALT_TEXTURE, &[form(2), int(1), int(-1)]).1,
         0.0
     );
-    assert_eq!(items(&e, biped + 0x18), [s0, 0]);
 }
 
-/// SetInteriorLightingTraitNumeric: traits 0 to 15 into the interior data's fields (colour
-/// bytes, integers, floats), echoed with the trait and the value; an exterior (no data) answers 0
-/// but still echoes; a trait out of range or not a cell: 0, no echo.
+/// SetInteriorLightingTraitNumeric: traits 0 to 15 into an interior cell's lighting data (colour
+/// bytes, integers, floats), echoed in console mode with the trait and the value
+/// (`ConsoleManager::Print`); an exterior, a trait out of range or not a cell: 0, no echo.
 #[test]
 fn interior_lighting_traits_are_written() {
     let mut e = engine(true);
-    e.register(0x0054_4600, |e, a| e.mem.u32(a[0] + 0x48).into_ret());
+    let console = e.mem.alloc(0x10);
     e.register(0x005e_23f0, |_, _| 1u32.into_ret());
+    e.register_double(0x0071_b160, move |_, _| console.into_ret());
     let printed = Rc::new(RefCell::new(Vec::new()));
     let p = printed.clone();
-    e.register_double(0x0070_3c00, move |e, a| {
-        let value = f64::from_bits(u64::from(a[2]) | (u64::from(a[3]) << 32));
-        p.borrow_mut().push((e.mem.cstr(a[0]), a[1], value));
+    e.register_double(0x0071_d0a0, move |e, a| {
+        let list = a[2];
+        let value =
+            f64::from_bits(u64::from(e.mem.u32(list + 4)) | (u64::from(e.mem.u32(list + 8)) << 32));
+        p.borrow_mut()
+            .push((e.mem.cstr(a[1]), e.mem.u32(list), value));
         Ret::default()
     });
     let cell = new_form(&mut e, 0xe0, VTBL_CELL, CELL);
+    e.mem.set_u8(cell + 0x24, 1);
     let data = e.mem.alloc(0x2c);
     e.mem.set_u32(cell + 0x48, data);
     script_ref(&mut e, 1, cell);
@@ -352,13 +366,14 @@ fn interior_lighting_traits_are_written() {
         assert_eq!(set(&mut e, out, 1.0), 0.0);
     }
     assert_eq!(printed.borrow().len(), 7);
-    e.mem.set_u32(cell + 0x48, 0);
+    e.mem.set_u8(cell + 0x24, 0);
     assert_eq!(set(&mut e, 0, 1.0), 0.0);
-    assert_eq!(printed.borrow().len(), 8);
+    assert_eq!(e.mem.u8(data), 200, "an exterior: nothing written");
+    assert_eq!(printed.borrow().len(), 7);
     let weapon = new_form(&mut e, 0x388, VTBL_WEAPON, WEAP);
     script_ref(&mut e, 1, weapon);
     assert_eq!(set(&mut e, 0, 1.0), 0.0);
-    assert_eq!(printed.borrow().len(), 8);
+    assert_eq!(printed.borrow().len(), 7);
 }
 
 /// SetEffectShaderTraitNumeric: the data word (+0x18 + 4 * trait) by the trait's kind: the

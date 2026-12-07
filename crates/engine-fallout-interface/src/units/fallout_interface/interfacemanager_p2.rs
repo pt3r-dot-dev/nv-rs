@@ -642,7 +642,7 @@ pub fn interface_manager_do_leave(
 /// through `00715860` and the handler's `+0x10` runs. Returns true when
 /// either took the event.
 ///
-/// The seam at that focus change (`0x718059`, JohnnyGuitar's keyboard/controller selection change,
+/// The seam at that focus change (`0x718059`, JohnnyGuitar's `InputSwitchHook<0x718059>`,
 /// which replaces the call): words the call's (the manager, the tile, `0xfc3`, 1); an answer means
 /// it made the call itself. Asked only while JG's events are in.
 pub fn interface_manager_do_gamepad(

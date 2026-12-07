@@ -21,7 +21,7 @@ pub(crate) const SET_DIALOG_RESPONSE_OVERRIDE_VALUES: u32 = 0x3225;
 pub(crate) const TOPIC_INFO_VTABLE: u32 = 0x0104_d5b4;
 pub(crate) const X_MARKER: u32 = 0x011c_a244;
 
-// Translated from JohnnyGuitar NVSE 5.28 (c87905e), JG/functions/fn_dial.cpp:
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_dial.cpp:
 // Cmd_SetDialogResponseOverrideValues_Execute.
 /// For a topic info: with a set-or-remove of 1 or more, its response's override (emotion, emotion
 /// value, the speaker's and listener's idles, the X marker when not given, the flags,

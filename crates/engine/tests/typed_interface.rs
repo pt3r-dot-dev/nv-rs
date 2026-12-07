@@ -6402,11 +6402,6 @@ fn no_slot_answer_or_in_place_callee_is_wrapped_or_patched() {
              typed body keeps `e.site` at JIP LN's three sites in it (00940998, 00943279, 009438f6) \
              and JohnnyGuitar's (00943748), the only extender sites in 0093e860..0094421d",
         ),
-        (
-            0x0079_cdb0,
-            "`MapMenu::UpdateWorldMap`, an interface member answered in `interface/map_menu_p2.rs`; \
-             its typed body keeps `e.site` at JohnnyGuitar's marker icon site (0079d330)",
-        ),
     ];
     // Compared, not answered: `process/bones.rs` sorts the interpolators by it for the off-by-default
     // `NV_PAR_BONES` and still calls it through the slot; kNVSE, which overrides it, is not built in.
@@ -6657,6 +6652,7 @@ fn no_member_of_a_family_on_by_default_holds_a_seam() {
         (0x0040_f9d7, "cell_refs"),
         (0x0045_234e, "cell_refs"),
         (0x00c6_5b5b, "collision"),
+        (0x00c5_244a, "culling"),
         (0x00a0_968c, "dispatch"),
         (0x0055_18a5, "game_update"),
         (0x0086_fe75, "game_update"),

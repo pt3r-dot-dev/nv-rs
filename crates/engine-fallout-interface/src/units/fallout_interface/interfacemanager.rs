@@ -7123,8 +7123,8 @@ pub fn fn_00715c60(e: &mut Engine, tile: u32, trait_id: u32, value: u32) {
 /// cleared. `bMouseInMotion` is cleared. With nothing found the focus is
 /// cleared.
 ///
-/// The seam at the found tile's focus change (`0x715CD5`, JohnnyGuitar's keyboard/controller
-/// selection change, which replaces the call): words the call's (the manager, the tile, `0xfc3`,
+/// The seam at the found tile's focus change (`0x715CD5`, JohnnyGuitar's
+/// `InputSwitchHook<0x715CD5>`, which replaces the call): words the call's (the manager, the tile, `0xfc3`,
 /// 1); an answer means it made the call itself. Asked only while JG's events are in.
 pub fn interface_manager_get_default_focus(e: &mut Engine, this: Ptr<InterfaceManager>) {
     let found = e.with_stack(4, |e, best| {

@@ -7,8 +7,9 @@
 //! `SleepWaitMenu`'s click handler) need no row.
 //!
 //! Step "jg-systems": the game seams of the JohnnyGuitar systems its setters fill (map marker
-//! icons, reputation icons, NPC accuracy, dialogue response overrides; `JohnnyPatches::Init`),
-//! installed while JohnnyGuitar answers "installed".
+//! icons, reputation icons, NPC accuracy, dialogue response overrides; the 5.28 release's
+//! `JohnnyPatches::Install` and `JohnnyFixes::Install`), installed while JohnnyGuitar answers
+//! "installed".
 
 use super::super::Entry;
 use super::JG;
@@ -63,8 +64,9 @@ pub(in super::super) const SITES: &[Entry] = &[
     // `TESObjectCELL::SaveRenderFailureData` 005586e0, the reference's +0x130 (0055d480), its
     // `GetFormDetailedString` (0055d540), `InitItem` 0055d760 (three).
     row(0x0048_6903),
-    // `NPCAccuracy::Install`'s `ReplaceCall(0x524019, ..)`: FireWeapon's (00523150) call of the
-    // actor's stat 2 (008b0dd0) for the gun spread, its answer times the multipliers.
+    // `NPCAccuracy::Install`'s `HookNPCAccuracy<0x0524019>` (a `WriteRelCall` over the call):
+    // FireWeapon's (00523150) call of the actor's stat 2 (008b0dd0) for the gun spread, its answer
+    // times the multipliers.
     systems(0x0052_4019),
     row(0x0055_8796),
     row(0x0055_d498),
@@ -92,22 +94,23 @@ pub(in super::super) const SITES: &[Entry] = &[
     row(0x0061_a243),
     // `ReplaceCall(0x61DA92, hk_GetFormEditorID)`: `TESTopicInfo::GetFormDetailedString` 0061d950.
     row(0x0061_da92),
-    // `ReplaceCall(0x66EE58, OnAVChange)`: the actor value's info lookup in the change report
-    // 0066ee50; the event after it, when there is an info.
-    event(0x0066_ee58),
+    // `WriteRelJump(0x66EE50, AVChangeEventAsm)`: the start of the change report 0066ee50; its
+    // own info lookup, then the event when there is an info, then the report's callback test.
+    event(0x0066_ee50),
     // `ReplaceCall(0x66FF57, hk_SetFormEditorID)`: `ActorValueInfo`'s constructor (0066fe40).
     row(0x0066_ff57),
     // `ReplaceCall(.., GetNameForConsole)`: the console's selected reference
     // (`InterfaceManager::DisplayCurrentPickRef` 00710ad0; `MenuConsole::Idle` below).
     row(0x0071_0bfc),
-    // `OnKeyboardControllerSelectionChangeHook<0x715CD5>`: `InterfaceManager::GetDefaultFocus`
+    // `InputSwitchHook<0x715CD5>`: `InterfaceManager::GetDefaultFocus`
     // 00715ca0's focus change (`00715860`) ...
     event(0x0071_5cd5),
     // ... and `<0x718059>`: `InterfaceManager::DoGamepad` 00717f80's.
     event(0x0071_8059),
     // `GetNameForConsole` again: `MenuConsole::Idle` 0071b210.
     row(0x0071_b748),
-    // `ReplaceCall(0x776010, OnCrosshair)`: `HUDMainMenu::SetInfoForRef` 00775a00's target type
+    // `WriteRelCall(0x776010, HandleCrosshairEvent)`: `HUDMainMenu::SetInfoForRef` 00775a00's target
+    // type
     // (`00579280`).
     event(0x0077_6010),
     // `ExtraMarkerIcons::Install` (`0x79D330` NOPs, the call at `0x79D332`): the world map marker's
@@ -116,17 +119,15 @@ pub(in super::super) const SITES: &[Entry] = &[
     // `DialogueResponseOverride::Install`'s `WriteRelJump(0x83D413, ..)`: the `DialogueResponse`
     // constructor's (0083d280) `RET 0x14`.
     systems(0x0083_d413),
-    // `ReplaceCall(0x870244, OnRenderGameModeUpdate)` and `(0x8702A9, OnRenderRenderedMenuUpdate)`:
+    // `WriteRelCall(0x870244, HandleRenderGameEvent)` and `(0x8702A9, HandleRenderMenuEvent)`:
     // the world render (`008706b0`) of `Main::Swap` 0086ff70, in game mode and in rendered menu mode.
     event(0x0087_0244),
     event(0x0087_02a9),
-    // `ReplaceCall(0x880842, OnAVChangeModeSet)`: `Actor::SetActorValueF` 00880700's change report
-    // (`0066ee50`), made in "set" mode.
-    event(0x0088_0842),
-    // `ReplaceCall(0x89F49F, OnDying)`: `Actor::Kill` 0089d900's last sound handle destructor on its
-    // common tail.
-    event(0x0089_f49f),
-    // `ReplaceCall(0x943748, OnRenderGamePreUpdate)`: `PlayerCharacter::Update` 0093e860's dialogue
+    // `WriteRelJump(0x89F4A4, OnDyingEventAsm)`: `Actor::Kill` 0089d900's epilogue, which every
+    // return reaches (the common tail after its last sound handle destructor, and the jumps from
+    // 0x89D95C, 0x89D985, 0x89DAEF and 0x89DF2A).
+    event(0x0089_f4a4),
+    // `WriteRelCall(0x943748, HandlePreRenderEvent)`: `PlayerCharacter::Update` 0093e860's dialogue
     // test (`007050d0`).
     event(0x0094_3748),
     // `WriteRelJump(0xC5244A, NiCameraGetAltHook)` (WorldToScreen.cpp): the camera copy at the end of

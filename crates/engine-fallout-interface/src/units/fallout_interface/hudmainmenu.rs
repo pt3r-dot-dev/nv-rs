@@ -4607,8 +4607,8 @@ pub fn hud_main_menu_set_info_for_ref(
     if e.call(0x0047_7ba0, &args![reference]).bool() && !actor {
         return clear_info_target_tiles(e);
     }
-    // Seam (JohnnyGuitar's `OnCrosshair`, `ReplaceCall(0x776010, ..)` over the target type): words
-    // the reference (0 for none); no answer read. Asked only while JG's events are in.
+    // Seam (JohnnyGuitar's `HandleCrosshairEvent`, `WriteRelCall(0x776010, ..)` over the target
+    // type): words the reference (0 for none); no answer read. Asked only while JG's events are in.
     if e.jg_events() {
         e.site(0x0077_6010, &[reference.addr()]);
     }
@@ -9684,7 +9684,7 @@ mod tests {
         assert_eq!(last.1.len(), 7);
     }
 
-    /// JohnnyGuitar's `OnCrosshair` seam (0x776010): with JG's events in, asked with the reference
+    /// JohnnyGuitar's `HandleCrosshairEvent` seam (0x776010): with JG's events in, asked with the reference
     /// right before its target type (`00579280`); with them out, not asked.
     #[test]
     fn set_info_for_ref_asks_the_jg_crosshair_seam_before_the_target_type() {

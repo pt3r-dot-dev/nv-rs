@@ -21,6 +21,11 @@ const ANSWER_ONE: u32 = 0x00a0_0000;
 const OWNER_VALUE: u32 = 0x00a0_0004;
 const OWNER_FORM: u32 = 0x00a0_0008;
 const MENU_ID: u32 = 0x00a0_000c;
+const ANSWER_ZERO: u32 = 0x00a0_0010;
+/// `IsReference`, `IsActor` and `IsPlayerRef`'s slots.
+const IS_REFERENCE: u32 = 0xf0;
+const IS_ACTOR: u32 = 0x100;
+const IS_PLAYER_REF: u32 = 0x360;
 
 /// [`engine`] with the sleep/wait menu's vtable slot and the player's global mapped, the game
 /// functions the events call stood in, and the recorded calls cleared.
@@ -46,9 +51,8 @@ fn game(installed: bool) -> Engine {
     nvse::table::install(&mut e);
     crate::set_answers_installed(&mut e, installed);
     crate::install(&mut e);
-    // `GetFullName`: the text at +0x40 of the reference; not a leveled creature.
+    // `GetFullName`: the text at +0x40 of the reference.
     e.register(0x0055_d520, |_, w| (w[0] + 0x40).into_ret());
-    e.register(0x0056_af40, |_, _| Ret::default());
     // The menu manager, its frontmost menu (the word at FRONTMOST), the focus change (recorded,
     // and the keyboard's tile then the target).
     e.register(0x0071_e290, |_, _| 0x0300_e100u32.into_ret());
@@ -58,12 +62,8 @@ fn game(installed: bool) -> Engine {
         e.mem.set_u32(w[0] + 0xbc, w[1]);
         Ret::default()
     });
-    // The change report, standing in for its translation: the seam after the info lookup.
-    e.register(0x0066_ee50, |e, w| {
-        e.site(0x0066_ee58, &w[..4]);
-        Ret::default()
-    });
     e.register(ANSWER_ONE, |_, _| 1u32.into_ret());
+    e.register(ANSWER_ZERO, |_, _| Ret::default());
     e.register(OWNER_VALUE, |e, w| e.mem.f32(w[0] + 0x40).into_ret());
     e.register(OWNER_FORM, |e, w| e.mem.u32(w[0] + 0x44).into_ret());
     e.register(MENU_ID, |e, w| e.mem.u32(w[0] + 0x40).into_ret());
@@ -75,16 +75,25 @@ fn game(installed: bool) -> Engine {
 
 /// A vtable whose `slots` hold `routines`.
 fn vtable(e: &mut Engine, slots: &[(u32, u32)]) -> u32 {
-    let table = e.mem.alloc(0x200);
+    let table = e.mem.alloc(0x400);
     for &(slot, routine) in slots {
         e.mem.set_u32(table + slot, routine);
     }
     table
 }
 
-/// A form of type `kind` and id `id`.
+/// A form of type `kind` and id `id`, neither a reference nor an actor.
 fn form(e: &mut Engine, kind: u8, id: u32) -> u32 {
+    let table = vtable(
+        e,
+        &[
+            (IS_REFERENCE, ANSWER_ZERO),
+            (IS_ACTOR, ANSWER_ZERO),
+            (IS_PLAYER_REF, ANSWER_ZERO),
+        ],
+    );
     let f = e.mem.alloc(0x120);
+    e.mem.set_u32(f, table);
     e.mem.set_u8(f + 4, kind);
     e.mem.set_u32(f + 0xc, id);
     f
@@ -97,9 +106,17 @@ fn script(e: &mut Engine, id: u32) -> u32 {
     s
 }
 
-/// An actor (type 0x3B, `IsActor`) of base `base`, dying, named `name`.
+/// An actor (type 0x3B, `IsReference`, `IsActor`, not the player) of base `base`, dying, named
+/// `name`.
 fn actor(e: &mut Engine, id: u32, base: u32, name: &[u8]) -> u32 {
-    let table = vtable(e, &[(0x100, ANSWER_ONE)]);
+    let table = vtable(
+        e,
+        &[
+            (IS_REFERENCE, ANSWER_ONE),
+            (IS_ACTOR, ANSWER_ONE),
+            (IS_PLAYER_REF, ANSWER_ZERO),
+        ],
+    );
     let a = form(e, 0x3b, id);
     e.mem.set_u32(a, table);
     e.mem.set_u32(a + 0x20, base);
@@ -190,7 +207,7 @@ fn the_events_need_the_row() {
     let mut e = game(false);
     assert_eq!(nvse::table::record_of(&e, SET_ON_DYING), 0);
     assert!(!e.jg_events());
-    assert_eq!(e.site(0x0088_0842, &[0; 5]), None);
+    assert_eq!(e.site(0x0066_ee50, &[0; 5]), None);
     assert_eq!(e.site(0x0071_5cd5, &[0; 4]), None);
     assert_eq!(e.mem.u32(SLEEP_WAIT_CLICK_SLOT), OWN_CLICK);
     assert!(!e.is_registered(SLEEP_WAIT_CLICK));
@@ -211,7 +228,8 @@ fn the_events_need_the_row() {
 /// SetJohnnyOnDyingEventHandler: a registration waits for the next frame; the same script with the
 /// same filter is not registered twice, with another it is; a removal marks the callbacks of its
 /// filter, which leave at the next frame, and leaves the queue alone; a call with no script does
-/// nothing. The dying actor (named, or the player) passes a filter of its base, with the actor.
+/// nothing. The dying actor (named, or the player) passes a filter of its base, with the actor;
+/// with no filter every dying actor passes.
 #[test]
 fn dying_registration_waits_for_the_frame() {
     let mut e = game(true);
@@ -225,49 +243,97 @@ fn dying_registration_waits_for_the_frame() {
     let remove = |filter: u16| [int(0), form_arg(1), int(0), form_arg(filter)];
 
     command(&mut e, SET_ON_DYING, &[s, doc], &add(2));
-    e.site(0x0089_f49f, &[doc]);
+    e.site(0x0089_f4a4, &[doc]);
     assert!(calls().is_empty(), "queued until the frame");
     frame(&mut e);
-    e.site(0x0089_f49f, &[doc]);
+    e.site(0x0089_f4a4, &[doc]);
     assert_eq!(calls(), [(s, vec![doc])]);
 
     command(&mut e, SET_ON_DYING, &[s, doc], &add(2));
     command(&mut e, SET_ON_DYING, &[s, ghoul], &add(2));
     frame(&mut e);
-    e.site(0x0089_f49f, &[doc]);
-    e.site(0x0089_f49f, &[ghoul]);
+    e.site(0x0089_f4a4, &[doc]);
+    e.site(0x0089_f4a4, &[ghoul]);
     assert_eq!(calls(), [(s, vec![doc]), (s, vec![ghoul])]);
 
     command(&mut e, SET_ON_DYING, &[s, ghoul], &remove(2));
-    e.site(0x0089_f49f, &[ghoul]);
+    e.site(0x0089_f4a4, &[ghoul]);
     assert_eq!(calls(), [(s, vec![ghoul])], "marked, still called");
     frame(&mut e);
-    e.site(0x0089_f49f, &[ghoul]);
-    e.site(0x0089_f49f, &[doc]);
+    e.site(0x0089_f4a4, &[ghoul]);
+    e.site(0x0089_f4a4, &[doc]);
     assert_eq!(calls(), [(s, vec![doc])]);
 
     command(&mut e, SET_ON_DYING, &[other, ghoul], &add(2));
     command(&mut e, SET_ON_DYING, &[other, ghoul], &remove(2));
     frame(&mut e);
-    e.site(0x0089_f49f, &[ghoul]);
+    e.site(0x0089_f4a4, &[ghoul]);
     assert_eq!(calls(), [(other, vec![ghoul])], "a removal skips the queue");
 
     let not_a_script = form(&mut e, 0x11, 0x0100_0803);
     command(&mut e, SET_ON_DYING, &[not_a_script, doc], &add(2));
     frame(&mut e);
-    e.site(0x0089_f49f, &[doc]);
+    e.site(0x0089_f4a4, &[doc]);
     assert_eq!(calls(), [(s, vec![doc])]);
 
     // Not dying, no name: nothing; the player without a name: called.
     e.mem.set_u32(doc + 0x108, 2);
-    e.site(0x0089_f49f, &[doc]);
+    e.site(0x0089_f4a4, &[doc]);
     e.mem.set_u32(doc + 0x108, 1);
     e.mem.set_u8(doc + 0x40, 0);
-    e.site(0x0089_f49f, &[doc]);
+    e.site(0x0089_f4a4, &[doc]);
     assert!(calls().is_empty());
     e.mem.set_u32(events::PLAYER, doc);
-    e.site(0x0089_f49f, &[doc]);
+    e.site(0x0089_f4a4, &[doc]);
     assert_eq!(calls(), [(s, vec![doc])]);
+
+    let every = script(&mut e, 0x0100_0804);
+    command(&mut e, SET_ON_DYING, &[every], &[int(1), form_arg(1)]);
+    frame(&mut e);
+    e.site(0x0089_f4a4, &[ghoul]);
+    assert_eq!(calls(), [(other, vec![ghoul]), (every, vec![ghoul])]);
+}
+
+/// OnDying's form filter: a reference stands for its base and a list for its forms (not its
+/// references); a static is refused, which leaves the filter empty and every actor passing.
+#[test]
+fn dying_filter_takes_bases_and_lists() {
+    let mut e = game(true);
+    let by_base = script(&mut e, 0x0100_0801);
+    let by_list = script(&mut e, 0x0100_0802);
+    let by_static = script(&mut e, 0x0100_0803);
+    let base = form(&mut e, 0x2a, 0x0001_0001);
+    let other_base = form(&mut e, 0x2a, 0x0001_0002);
+    let doc = actor(&mut e, 0x0002_0001, base, b"Doc");
+    let ghoul = actor(&mut e, 0x0002_0002, other_base, b"Ghoul");
+    // A list (`BGSListForm`'s vtable, not a reference) of the ghoul (a reference, left out) and the
+    // doctor's base: the list's nodes.
+    let list_vtable = 0x0103_34b4;
+    e.map(0x0103_3000, 0x1000);
+    e.mem.set_u32(list_vtable + IS_REFERENCE, ANSWER_ZERO);
+    let list = form(&mut e, 0x55, 0x0003_0001);
+    e.mem.set_u32(list, list_vtable);
+    let node = e.mem.alloc(8);
+    e.mem.set_u32(list + 0x18, ghoul);
+    e.mem.set_u32(list + 0x1c, node);
+    e.mem.set_u32(node, base);
+    let stat = form(&mut e, 0x20, 0x0004_0001);
+    let add = [int(1), form_arg(1), int(0), form_arg(2)];
+    command(&mut e, SET_ON_DYING, &[by_base, base], &add);
+    command(&mut e, SET_ON_DYING, &[by_list, list], &add);
+    command(&mut e, SET_ON_DYING, &[by_static, stat], &add);
+    frame(&mut e);
+    e.site(0x0089_f4a4, &[doc]);
+    assert_eq!(
+        calls(),
+        [
+            (by_base, vec![doc]),
+            (by_list, vec![doc]),
+            (by_static, vec![doc])
+        ]
+    );
+    e.site(0x0089_f4a4, &[ghoul]);
+    assert_eq!(calls(), [(by_static, vec![ghoul])]);
 }
 
 /// A new game and a load drop OnDying's and OnCrosshair's callbacks, not their queues, and not
@@ -284,13 +350,16 @@ fn the_reset_drops_dying_and_crosshair() {
         &mut e,
         SET_ON_CROSSHAIR,
         &[s, doc],
-        &[int(1), form_arg(1), int(0), form_arg(2), int(0x0001_0001)],
+        &[int(1), form_arg(1), int(0), form_arg(2), int(0x2a)],
     );
     command(&mut e, SET_ON_RENDER_UPDATE, &[s], &[int(1), form_arg(1)]);
     frame(&mut e);
+    e.site(0x0089_f4a4, &[doc]);
+    e.site(0x0077_6010, &[doc]);
+    assert_eq!(calls(), [(s, vec![doc]), (s, vec![doc])]);
     for kind in [msg::NEW_GAME, msg::PRE_LOAD_GAME] {
         message(&mut e, kind);
-        e.site(0x0089_f49f, &[doc]);
+        e.site(0x0089_f4a4, &[doc]);
         e.site(0x0077_6010, &[doc]);
         e.site(0x0087_0244, &[]);
         assert_eq!(calls(), [(s, vec![])]);
@@ -298,38 +367,43 @@ fn the_reset_drops_dying_and_crosshair() {
     command(&mut e, SET_ON_DYING, &[s, doc], &add);
     message(&mut e, msg::NEW_GAME);
     frame(&mut e);
-    e.site(0x0089_f49f, &[doc]);
+    e.site(0x0089_f4a4, &[doc]);
     assert_eq!(calls(), [(s, vec![doc])]);
 }
 
-/// SetJohnnyOnCrosshairEventHandler: the reference passes when its base is in the form filter
-/// and the integer filter is its base's id; without the integer nothing passes.
+/// SetJohnnyOnCrosshairEventHandler: the reference passes when the form filter has it or its base
+/// (a reference stands for itself) and the integer filter has its base's form type; a filter not
+/// given lets everything through.
 #[test]
-fn crosshair_needs_the_reference_and_its_base() {
+fn crosshair_filters_the_reference_and_its_base_type() {
     let mut e = game(true);
-    let s = script(&mut e, 0x0100_0801);
-    let without = script(&mut e, 0x0100_0802);
+    let npc_type = script(&mut e, 0x0100_0801);
+    let by_ref = script(&mut e, 0x0100_0802);
+    let wrong_type = script(&mut e, 0x0100_0803);
+    let any = script(&mut e, 0x0100_0804);
     let base = form(&mut e, 0x2a, 0x0001_0001);
     let doc = actor(&mut e, 0x0002_0001, base, b"Doc");
     let other_base = form(&mut e, 0x2a, 0x0001_0002);
     let other = actor(&mut e, 0x0002_0002, other_base, b"Ghoul");
-    command(
-        &mut e,
-        SET_ON_CROSSHAIR,
-        &[s, doc],
-        &[int(1), form_arg(1), int(0), form_arg(2), int(0x0001_0001)],
-    );
-    command(
-        &mut e,
-        SET_ON_CROSSHAIR,
-        &[without, doc],
-        &[int(1), form_arg(1), int(0), form_arg(2)],
-    );
+    for (s, filter, kind) in [
+        (npc_type, base, Some(0x2a)),
+        (by_ref, doc, None),
+        (wrong_type, base, Some(0x2b)),
+    ] {
+        let mut args = vec![int(1), form_arg(1), int(0), form_arg(2)];
+        args.extend(kind.map(int));
+        command(&mut e, SET_ON_CROSSHAIR, &[s, filter], &args);
+    }
+    command(&mut e, SET_ON_CROSSHAIR, &[any], &[int(1), form_arg(1)]);
     frame(&mut e);
     e.site(0x0077_6010, &[doc]);
+    assert_eq!(
+        calls(),
+        [(npc_type, vec![doc]), (by_ref, vec![doc]), (any, vec![doc])]
+    );
     e.site(0x0077_6010, &[other]);
     e.site(0x0077_6010, &[0]);
-    assert_eq!(calls(), [(s, vec![doc])]);
+    assert_eq!(calls(), [(any, vec![other])]);
 }
 
 /// SetJohnnyOnRenderUpdateEventHandler: no flags, game mode's update and rendered menu mode's;
@@ -375,38 +449,48 @@ fn render_flags_choose_the_updates() {
     assert_eq!(fired(&mut e, 0x0087_02a9), [scripts[2], scripts[3]]);
 }
 
-/// The player's actor-value owner: `GetActorValueF` answers the float at +0x40, `GetAsForm` the
-/// word at +0x44 (the player).
-fn player_owner(e: &mut Engine) -> u32 {
+/// An actor-value owner: `GetActorValueF` answers the float at +0x40, `GetAsForm` the word at
+/// +0x44, an actor that is the player (`IsPlayerRef`) when `player`.
+fn owner_of_actor(e: &mut Engine, player: bool) -> u32 {
     let base = form(e, 0x2a, 7);
-    let player = form(e, 0x3b, 0x14);
-    e.mem.set_u32(player + 0x20, base);
-    e.mem.set_u32(events::PLAYER, player);
+    let is_player = if player { ANSWER_ONE } else { ANSWER_ZERO };
+    let actor_table = vtable(
+        e,
+        &[
+            (IS_REFERENCE, ANSWER_ONE),
+            (IS_ACTOR, ANSWER_ONE),
+            (IS_PLAYER_REF, is_player),
+        ],
+    );
+    let actor = form(e, 0x3b, if player { 0x14 } else { 0x0002_0001 });
+    e.mem.set_u32(actor, actor_table);
+    e.mem.set_u32(actor + 0x20, base);
     let table = vtable(e, &[(0xc, OWNER_VALUE), (0x24, OWNER_FORM)]);
     let owner = e.mem.alloc(0x60);
     e.mem.set_u32(owner, table);
-    e.mem.set_u32(owner + 0x44, player);
+    e.mem.set_u32(owner + 0x44, actor);
     owner
 }
 
 /// SetOnActorValueChangeEventHandler: a change of the player's actor value whose floor changed
-/// calls the callbacks of that index with the index and the previous and new values, floored
-/// (flag 1: not floored; flag 2: the value the owner gives, none when its floor did not change);
-/// in `SetActorValueF`'s "set" mode the change is the new value. An index of 77 is refused; an
-/// NPC's change calls nothing.
+/// calls the callbacks of that index (every index, for one registered without) with the index and
+/// the previous and new values, floored (flag 1: not floored; flag 2 means nothing). Without a
+/// change callback the previous value is the owner's value less the change. An index above 76 is
+/// refused; an NPC's change, or a form that is not an actor, calls nothing.
 #[test]
 fn actor_value_change_floors_and_follows_the_flags() {
     let mut e = game(true);
-    let owner = player_owner(&mut e);
+    let owner = owner_of_actor(&mut e, true);
     let plain = script(&mut e, 0x0100_0801);
-    let no_floor = script(&mut e, 0x0100_0802);
-    let clamp = script(&mut e, 0x0100_0803);
+    let full = script(&mut e, 0x0100_0802);
+    let flag_2 = script(&mut e, 0x0100_0803);
     let other = script(&mut e, 0x0100_0804);
     let refused = script(&mut e, 0x0100_0805);
+    let every = script(&mut e, 0x0100_0806);
     for (s, flags, index) in [
         (plain, 0, 5),
-        (no_floor, 1, 5),
-        (clamp, 2, 5),
+        (full, 1, 5),
+        (flag_2, 2, 5),
         (other, 0, 6),
         (refused, 0, 77),
     ] {
@@ -417,46 +501,60 @@ fn actor_value_change_floors_and_follows_the_flags() {
             &[int(1), form_arg(1), int(flags), int(index)],
         );
     }
+    command(
+        &mut e,
+        SET_ON_ACTOR_VALUE_CHANGE,
+        &[every],
+        &[int(1), form_arg(1), int(0)],
+    );
     frame(&mut e);
     let b = f32::to_bits;
-    let change = |e: &mut Engine, index: u32, previous: f32, delta: f32, clamped: f32| {
-        e.mem.set_f32(owner + 0x40, clamped);
-        e.site(0x0066_ee58, &[owner, index, b(previous), b(delta)]);
+    let change = |e: &mut Engine, owner: u32, index: u32, previous: f32, delta: f32, now: f32| {
+        e.mem.set_f32(owner + 0x40, now);
+        e.site(
+            0x0066_ee50,
+            &[owner, index, b(previous), b(delta), 0x00ab_0054],
+        );
         calls()
     };
     assert_eq!(
-        change(&mut e, 5, 1.5, 1.0, 2.25),
+        change(&mut e, owner, 5, 1.5, 1.0, 9.0),
         [
             (plain, vec![5, b(1.0), b(2.0)]),
-            (no_floor, vec![5, b(1.5), b(2.5)]),
-            (clamp, vec![5, b(1.0), b(2.0)]),
-        ]
-    );
-    assert!(change(&mut e, 5, 1.5, 0.2, 1.7).is_empty(), "same floor");
-    assert_eq!(
-        change(&mut e, 5, 1.5, 1.0, 1.75),
-        [
-            (plain, vec![5, b(1.0), b(2.0)]),
-            (no_floor, vec![5, b(1.5), b(2.5)])
+            (full, vec![5, b(1.5), b(2.5)]),
+            (flag_2, vec![5, b(1.0), b(2.0)]),
+            (every, vec![5, b(1.0), b(2.0)]),
         ]
     );
     assert!(
-        change(&mut e, 77, 1.0, 5.0, 6.0).is_empty(),
+        change(&mut e, owner, 5, 1.5, 0.2, 9.0).is_empty(),
+        "same floor"
+    );
+    assert_eq!(
+        change(&mut e, owner, 77, 1.0, 5.0, 9.0),
+        [(every, vec![77, b(1.0), b(6.0)])],
         "refused index"
     );
 
-    e.mem.set_f32(owner + 0x40, 4.0);
-    assert_eq!(e.site(0x0088_0842, &[owner, 5, b(1.5), b(4.0), 0]), Some(0));
-    assert_eq!(calls()[0], (plain, vec![5, b(1.0), b(4.0)]));
+    e.mem.set_f32(owner + 0x40, 4.25);
+    e.site(0x0066_ee50, &[owner, 6, 0, b(1.0), 0]);
     assert_eq!(
-        change(&mut e, 5, 1.5, 4.0, 5.5)[0],
-        (plain, vec![5, b(1.0), b(5.0)]),
-        "back to mod mode"
+        calls(),
+        [
+            (other, vec![6, b(3.0), b(4.0)]),
+            (every, vec![6, b(3.0), b(4.0)])
+        ],
+        "no change callback: the owner's value less the change"
     );
 
-    let npc = form(&mut e, 0x3b, 0x0002_0001);
-    e.mem.set_u32(owner + 0x44, npc);
-    assert!(change(&mut e, 5, 1.5, 1.0, 2.5).is_empty(), "an NPC");
+    let npc = owner_of_actor(&mut e, false);
+    assert!(change(&mut e, npc, 5, 1.5, 1.0, 9.0).is_empty(), "an NPC");
+    let not_an_actor = form(&mut e, 0x2a, 0x0001_0001);
+    e.mem.set_u32(owner + 0x44, not_an_actor);
+    assert!(
+        change(&mut e, owner, 5, 1.5, 1.0, 9.0).is_empty(),
+        "not an actor"
+    );
 }
 
 /// SetJohnnyOnSleepWaitEventHandler: the menu's click runs its own handler, then, for tile 4, the

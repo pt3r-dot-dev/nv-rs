@@ -3,7 +3,7 @@
 //! reputation's icon per tier (`SetCustomReputationChangeIcon`,
 //! [`crate::systems::reputation_icons`]).
 
-use super::{console_print, Handlers};
+use super::{console_echo, Handlers};
 use crate::systems::{marker_icons, reputation_icons};
 use engine_core::prelude::*;
 use nvse::commands::Read;
@@ -24,31 +24,39 @@ const MAX_PATH: usize = 260;
 /// The vtables `IS_TYPE` compares: `BGSListForm` (`kVtbl_BGSListForm`) and `TESReputation`.
 pub(crate) const LIST_VTABLE: u32 = 0x0103_34b4;
 pub(crate) const REPUTATION_VTABLE: u32 = 0x0104_ba24;
-/// `TESForm::IsReference` (vtable +0xF0); the map marker static (`pMapMarker`, `*0x11CA224`), a
-/// reference's base (+0x20); a reference's extra list's presence bits (+0x44 +8) and
-/// `ExtraMapMarker`'s type (0x2C); a form list's list (`BGSListForm::kList`, +0x18).
+/// `TESForm::IsReference` (vtable +0xF0); a reference's base (+0x20) and the map marker static's
+/// form id (`IsMapMarker` compares the base's with 0x10); a reference's extra list's presence bits
+/// (+0x44 +8) and `ExtraMapMarker`'s type (0x2C); a form list's list (`BGSListForm::kList`, +0x18).
 const IS_REFERENCE: u32 = 0xf0;
-pub(crate) const MAP_MARKER: u32 = 0x011c_a224;
 const REFR_BASE: u32 = 0x20;
+const MAP_MARKER_ID: u32 = 0x10;
 const EXTRA_PRESENCE: u32 = 0x44 + 8;
 const EXTRA_MAP_MARKER: u32 = 0x2c;
 const LIST_ITEMS: u32 = 0x18;
 
-/// A reference to the map marker with its marker data: `IsReference`, `IsMapMarker`,
-/// `HasExtra<ExtraMapMarker>` (JohnnyGuitar's presence bits: 19 bytes).
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), nvse/nvse/GameObjects.cpp:
+// TESObjectREFR::IsMapMarker, with JG/internal/Game/Bethesda/BaseExtraList.cpp:
+// BaseExtraList::HasExtra.
+/// A reference to the map marker with its marker data: `IsReference`, `IsMapMarker` (its base's form
+/// id is 0x10; none for no base, which JohnnyGuitar reads unchecked), `HasExtra<ExtraMapMarker>`
+/// (its presence bits: 19 bytes).
 fn is_map_marker(e: &mut Engine, form: u32) -> bool {
     let index = EXTRA_MAP_MARKER >> 3;
-    e.vcall(form, IS_REFERENCE, &args![]).bool()
-        && e.mem.u32(form + REFR_BASE) == e.mem.u32(MAP_MARKER)
+    if !e.vcall(form, IS_REFERENCE, &args![]).bool() {
+        return false;
+    }
+    let base = e.mem.u32(form + REFR_BASE);
+    base != 0
+        && crate::systems::form_id(e, base) == MAP_MARKER_ID
         && index < 19
         && e.mem.u8(form + EXTRA_PRESENCE + index) & (1 << (EXTRA_MAP_MARKER & 7)) != 0
 }
 
-// Translated from JohnnyGuitar NVSE 5.28 (c87905e), JG/functions/fn_ui.cpp:
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_ui.cpp:
 // Cmd_SetCustomMapMarkerIcon_Execute.
 /// The map marker's icon path, or each map marker's of a form list (its items walked as
-/// JohnnyGuitar walks them); echoed `SetCustomMapMarkerIcon >> %u, %s` with the form's id. Any
-/// other form, or a failed read, does nothing; the result is never written.
+/// JohnnyGuitar walks them); echoed `SetCustomMapMarkerIcon >> %u, %s` with the form's id in
+/// console mode. Any other form, or a failed read, does nothing; the result is never written.
 fn set_custom_map_marker_icon(e: &mut Engine, w: &[u32]) -> Ret {
     let a = CommandArgs::new(w);
     let read = Read::of(e, &a);
@@ -75,21 +83,21 @@ fn set_custom_map_marker_icon(e: &mut Engine, w: &[u32]) -> Ret {
     e.with_stack(size, |e, text| {
         e.mem.write(text.addr(), &path);
         e.mem.set_u8(text.addr() + path.len() as u32, 0);
-        console_print(e, b"SetCustomMapMarkerIcon >> %u, %s", &[id, text.addr()]);
+        console_echo(e, "SetCustomMapMarkerIcon >> %u, %s", &[id, text.addr()]);
     });
     handled(true)
 }
 
-// Translated from JohnnyGuitar NVSE 5.28 (c87905e), JG/functions/fn_ui.cpp:
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_ui.cpp:
 // Cmd_SetCustomReputationChangeIcon_Execute.
-/// The reputation's icon path for tier 1 (in pain) to 4 (very happy), an empty path taking it out;
-/// the result 1 when set, else 0 (not a reputation, a tier out of range, a failed read).
+/// The reputation's icon path for tier 1 (in pain) to 4 (very happy), an empty one reading as
+/// none; the result 1 when set, else 0 (not a reputation, a tier out of range, a failed read).
 fn set_custom_reputation_change_icon(e: &mut Engine, w: &[u32]) -> Ret {
     let a = CommandArgs::new(w);
     a.set_result(e, 0.0);
     let read = Read::of(e, &a);
     let reputation = read.form(0);
-    let tier = read.int(1, 0) as i32;
+    let tier = read.int(1, 0);
     let path =
         nvse::commands::arg_in_buffer(e, &read, 2, MAX_PATH, "SetCustomReputationChangeIcon");
     if read.ok

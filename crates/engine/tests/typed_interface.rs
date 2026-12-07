@@ -6399,8 +6399,8 @@ fn no_slot_answer_or_in_place_callee_is_wrapped_or_patched() {
         (
             0x0093_e860,
             "`PlayerCharacter::Update`, a game update member answered in `game_update/frame.rs`; its \
-             typed body keeps `e.site` at JIP LN's three sites in it (00940998, 00943279, 009438f6), \
-             the only extender sites in 0093e860..0094421d",
+             typed body keeps `e.site` at JIP LN's three sites in it (00940998, 00943279, 009438f6) \
+             and JohnnyGuitar's (00943748), the only extender sites in 0093e860..0094421d",
         ),
     ];
     // Compared, not answered: `process/bones.rs` sorts the interpolators by it for the off-by-default
@@ -6657,6 +6657,7 @@ fn no_member_of_a_family_on_by_default_holds_a_seam() {
         (0x0086_fe75, "game_update"),
         (0x0094_0998, "game_update"),
         (0x0094_3279, "game_update"),
+        (0x0094_3748, "game_update"),
         (0x0094_38f6, "game_update"),
         (0x0096_4675, "game_update"),
         (0x0041_1978, "extra_data"),

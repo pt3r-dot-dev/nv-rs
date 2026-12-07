@@ -8949,7 +8949,15 @@ pub fn actor_kill(e: &mut Engine, this: Ptr<Actor>, attacker: Ptr<Actor>, damage
         if beam != 0 {
             e.call(CONTINUOUS_BEAM_PROJECTILE_SET_KILL, &args![beam, this]);
         }
-        destroy_kill_sound_handles(e, handles);
+        e.call(SOUND_HANDLE_DESTROY, &args![handles]);
+        e.call(SOUND_HANDLE_DESTROY, &args![handles + 12]);
+        // Seam (JohnnyGuitar's `OnDying`, `ReplaceCall(0x89F49F, ..)` over the last destructor,
+        // on the common tail only): words the actor (`[ebp-0x18]`); no answer read. Asked only
+        // while JG's events are in.
+        if e.jg_events() {
+            e.site(0x0089_f49f, &[this.addr()]);
+        }
+        e.call(SOUND_HANDLE_DESTROY, &args![handles + 24]);
     });
 }
 /// Acquire object slot `0x128`: returns the actor it is acquiring from.
@@ -19551,6 +19559,55 @@ mod tests {
         assert_eq!(calls_to(&e, SOUND_HANDLE_DESTROY).len(), 3);
         // TES learns about the original base form.
         assert_eq!(calls_to(&e, TES_WORKER_459060).len(), 1);
+    }
+
+    /// JohnnyGuitar's `OnDying` seam (0x89F49F): on the common tail, with JG's events in, asked
+    /// with the actor between the idle handle's destructor and the attack handle's (the call it
+    /// replaces); not on the task queue's early return, nor with the events out.
+    #[test]
+    fn actor_kill_asks_the_jg_dying_seam_before_the_last_destructor() {
+        use engine_core::extend::{Owner, SiteSlot};
+        let seam_and_destroys = |queued: bool, on: bool| {
+            let mut e = engine();
+            let (victim, _, _, _) = kill_setup(&mut e);
+            stub(&mut e, GET_SAVED_ACQUIRE_OBJECT, 0);
+            if queued {
+                stub(&mut e, PICK_UP_GOES_TO_TASK_QUEUE, 1);
+                stub(&mut e, GET_TES, 0x8a00);
+            }
+            e.set_jg_events(on);
+            e.on_site(SiteSlot::new(Owner::JohnnyGuitar, 0x0089_f49f), |e, a| {
+                e.call_log.as_mut().unwrap().push((0x0089_f49f, a.to_vec()));
+                None
+            });
+            actor_kill(&mut e, victim, Ptr::NULL, 1.0);
+            let log: Vec<(u32, Vec<u32>)> = e
+                .call_log
+                .take()
+                .unwrap()
+                .into_iter()
+                .filter(|(a, _)| *a == 0x0089_f49f || *a == SOUND_HANDLE_DESTROY)
+                .collect();
+            (victim.addr(), log)
+        };
+        let (victim, log) = seam_and_destroys(false, true);
+        let order: Vec<u32> = log.iter().map(|(a, _)| *a).collect();
+        assert_eq!(
+            order,
+            [
+                SOUND_HANDLE_DESTROY,
+                SOUND_HANDLE_DESTROY,
+                0x0089_f49f,
+                SOUND_HANDLE_DESTROY
+            ]
+        );
+        assert_eq!(log[2].1, vec![victim]);
+        assert_eq!(log[3].1[0], log[0].1[0] + 24, "the attack handle last");
+        for (queued, on) in [(false, false), (true, true)] {
+            let (_, log) = seam_and_destroys(queued, on);
+            assert!(log.iter().all(|(a, _)| *a == SOUND_HANDLE_DESTROY));
+            assert_eq!(log.len(), 3);
+        }
     }
 
     #[test]

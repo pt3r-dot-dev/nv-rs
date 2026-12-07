@@ -150,6 +150,21 @@ fn weapon_world_model_path_goes_through_set_model() {
     script_ref(&mut e, 2, stat);
     let (_, r) = call(&mut e, SET_WEAPON_WORLD_MODEL_PATH, &[form(2), s(b"x.nif")]);
     assert_eq!(r, 0.0);
+
+    // A path longer than JohnnyGuitar's `MAX_PATH` buffer, read whole (`NV_NVSE_LIST_GUARD`):
+    // handed on whole, and the caller's frame above the command's own is left as it was.
+    nvse::commands::array::set_fix(&mut e, nvse::commands::array::LIST_GUARD, true);
+    let long: Vec<u8> = (0..1000).map(|i| b'a' + (i % 26) as u8).collect();
+    e.with_stack(0x800, |e, caller| {
+        for i in 0..0x800 {
+            e.mem.set_u8(caller.addr() + i, 0xcc);
+        }
+        let (_, r) = call(e, SET_WEAPON_WORLD_MODEL_PATH, &[form(1), s(&long)]);
+        assert_eq!(r, 1.0);
+        assert!((0..0x800).all(|i| e.mem.u8(caller.addr() + i) == 0xcc));
+    });
+    let at = e.mem.u32(weapon + 0x204);
+    assert_eq!(e.mem.cstr(at), long);
 }
 
 /// SetEquipType: the type (0 to 13) into the `BGSEquipType` the cast finds on the object (a

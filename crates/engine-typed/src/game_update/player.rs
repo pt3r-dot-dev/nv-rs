@@ -3215,7 +3215,7 @@ fn update_in_frame(e: &mut Engine, this: u32, delta: f32, frame: u32) {
         e.call(0x0089_50f0, &args![animation_first_person, value]);
         let value = e.call(0x0050_8070, &args![animation_third_person]).f32();
         e.call(0x004c_0c90, &args![animation_first_person, value]);
-        // Seam (JohnnyGuitar's `OnRenderGamePreUpdate`, `ReplaceCall(0x943748, ..)` over the
+        // Seam (JohnnyGuitar's `HandlePreRenderEvent`, `WriteRelCall(0x943748, ..)` over the
         // dialogue test): no words, no answer read. Asked only while JG's events are in.
         if e.jg_events() {
             e.site(0x0094_3748, &[]);

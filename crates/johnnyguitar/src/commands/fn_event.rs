@@ -38,8 +38,8 @@ pub(crate) const SET_ON_SLEEP_WAIT: u32 = 0x3211;
 
 /// `Script`'s vtable (`IS_TYPE(script, Script)`).
 const SCRIPT_VTABLE: u32 = 0x0103_7094;
-/// `ActorValue::Index::COUNT`.
-const ACTOR_VALUE_COUNT: i32 = 77;
+/// `kAVCode_DamageThreshold`, the last actor value.
+const DAMAGE_THRESHOLD: i32 = 76;
 
 /// The events' install (from [`super::install`], which runs only while JohnnyGuitar answers
 /// "installed").
@@ -54,9 +54,9 @@ fn read_script(e: &mut Engine, a: &CommandArgs) -> Option<Read> {
     (read.ok && script != 0 && e.mem.u32(script) == SCRIPT_VTABLE).then_some(read)
 }
 
-// Translated from JohnnyGuitar NVSE 5.28 (c87905e), JG/functions/fn_event.cpp:
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_event.cpp:
 // Cmd_SetJohnnyOnDyingEventHandler_Execute.
-/// OnDying with the form filter (none: no actor passes).
+/// OnDying with the form filter (none: every actor passes).
 fn set_on_dying(e: &mut Engine, w: &[u32]) -> Ret {
     let a = CommandArgs::new(w);
     if let Some(read) = read_script(e, &a) {
@@ -67,9 +67,10 @@ fn set_on_dying(e: &mut Engine, w: &[u32]) -> Ret {
     handled(true)
 }
 
-// Translated from JohnnyGuitar NVSE 5.28 (c87905e), JG/functions/fn_event.cpp:
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_event.cpp:
 // Cmd_SetJohnnyOnCrosshairEventHandler_Execute.
-/// OnCrosshair with the form and integer filter (the integer -1 when not given).
+/// OnCrosshair with the form filter and the base form type filter (-1, every type, when not
+/// given).
 fn set_on_crosshair(e: &mut Engine, w: &[u32]) -> Ret {
     let a = CommandArgs::new(w);
     if let Some(read) = read_script(e, &a) {
@@ -80,17 +81,16 @@ fn set_on_crosshair(e: &mut Engine, w: &[u32]) -> Ret {
     handled(true)
 }
 
-// Translated from JohnnyGuitar NVSE 5.28 (c87905e), JG/functions/fn_event.cpp:
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_event.cpp:
 // Cmd_SetOnActorValueChangeEventHandler_Execute.
-/// The player's OnActorValueChange for the actor value given (-1 when not: no value passes), with
-/// the flags as the callback's (1 not floored, 2 the clamped value); an index of 77 or more does
-/// nothing.
+/// The player's OnActorValueChange for the actor value given (-1 when not: every value passes),
+/// with the flags as the callback's (1: the values not floored); an index above 76 does nothing.
 fn set_on_actor_value_change(e: &mut Engine, w: &[u32]) -> Ret {
     let a = CommandArgs::new(w);
     let player = e.mem.u32(events::PLAYER);
     if let Some(read) = read_script(e, &a) {
         let index = read.int(3, u32::MAX);
-        if (index as i32) < ACTOR_VALUE_COUNT {
+        if index as i32 <= DAMAGE_THRESHOLD {
             let filter = [player, index];
             let toggle = read.int(0, 0) != 0;
             let flags = read.int(2, 0);
@@ -107,7 +107,7 @@ fn set_on_actor_value_change(e: &mut Engine, w: &[u32]) -> Ret {
     handled(true)
 }
 
-// Translated from JohnnyGuitar NVSE 5.28 (c87905e), JG/functions/fn_event.cpp:
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_event.cpp:
 // Cmd_SetJohnnyOnKeyboardControllerSelectionChangeEventHandler_Execute.
 /// OnKeyboardControllerSelectionChange for the menu id given (0, every menu, when not).
 fn set_on_selection_change(e: &mut Engine, w: &[u32]) -> Ret {
@@ -120,7 +120,7 @@ fn set_on_selection_change(e: &mut Engine, w: &[u32]) -> Ret {
     handled(true)
 }
 
-// Translated from JohnnyGuitar NVSE 5.28 (c87905e), JG/functions/fn_event.cpp:
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_event.cpp:
 // Cmd_SetJohnnyOnSleepWaitEventHandler_Execute.
 /// OnSleepWaitEvent for 1 (wait) or 2 (sleep) (0, both, when not given).
 fn set_on_sleep_wait(e: &mut Engine, w: &[u32]) -> Ret {
@@ -139,7 +139,7 @@ const NOT_IN_RENDERED_MENU: u32 = 1;
 const NOT_IN_GAME_MODE: u32 = 2;
 const GAME_PRE_UPDATE: u32 = 4;
 
-// Translated from JohnnyGuitar NVSE 5.28 (c87905e), JG/functions/fn_event.cpp:
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_event.cpp:
 // Cmd_SetJohnnyOnRenderUpdateEventHandler_Execute, and JG/events/JohnnyEvents.cpp:
 // RegisterOnRender.
 /// The render updates the optional flags choose: game mode's (or the pre-update's, flag 4) unless

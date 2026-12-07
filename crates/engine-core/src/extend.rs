@@ -2439,10 +2439,7 @@ impl Engine {
 
     /// Whether JohnnyGuitar NVSE's event seams are in (`crates/johnnyguitar`, while it answers
     /// "installed"): the translations read this before each of its event seams, one load, and with
-    /// false run the exe's path untouched. It also stands for JG's 16 `PatchMemoryNop(.., 2)` in
-    /// the actor-value changers (`Actor::SetActorValueF` 0x88071A ... `PlayerCharacter::
-    /// DamageModActorValueF` 0x93B87D): with it on they read the old value whether or not
-    /// `0066ee10` says the value has a change callback.
+    /// false run the exe's path untouched.
     #[inline]
     pub fn jg_events(&self) -> bool {
         self.extend.jg_events

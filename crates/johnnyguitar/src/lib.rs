@@ -393,6 +393,7 @@ fn temporary_site(e: &mut Engine, w: &[u32]) -> Option<u32> {
 /// takes in memory), and, after conflicts, JG's console line ("mod", or "slop" one time in a
 /// thousand, by the game's random number).
 fn listener(e: &mut Engine, m: &nvse::plugins::Message) {
+    commands::fn_event::events::message(e, m);
     if m.kind != nvse::plugins::msg::DEFERRED_INIT {
         return;
     }

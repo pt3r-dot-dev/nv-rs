@@ -163,9 +163,9 @@ fn command(e: &mut Engine, opcode: u32, forms: &[u32], args: &[Vec<u8>]) {
     assert_eq!(call(e, opcode, args).0, 1);
 }
 
-/// One frame's message to JohnnyGuitar's listener.
+/// One frame's message to JohnnyGuitar's listener (it answers "installed").
 fn message(e: &mut Engine, kind: u32) {
-    crate::listener(
+    crate::installed_listener(
         e,
         &Message {
             kind,

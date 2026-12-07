@@ -112,8 +112,9 @@ fn set_weapon_1st_person_model(e: &mut Engine, w: &[u32]) -> Ret {
 
 // Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_form.cpp:
 // Cmd_SetWeaponWorldModelPath_Execute.
-/// The weapon's world model set to the path (its `SetModel`, the path in a `MAX_PATH` buffer on
-/// the stack); the result 1. Not a weapon: the result 0.
+/// The weapon's world model set to the path (its `SetModel`); the result 1. Not a weapon: the
+/// result 0. JohnnyGuitar reads the path into a `MAX_PATH` buffer, which a longer one runs past;
+/// read whole (`NV_NVSE_LIST_GUARD`), it is handed on whole, in a buffer of its own size.
 fn set_weapon_world_model_path(e: &mut Engine, w: &[u32]) -> Ret {
     let a = CommandArgs::new(w);
     a.set_result(e, 0.0);
@@ -121,7 +122,8 @@ fn set_weapon_world_model_path(e: &mut Engine, w: &[u32]) -> Ret {
     let weapon = read.form(0);
     let path = nvse::commands::arg_in_buffer(e, &read, 1, 260, "SetWeaponWorldModelPath");
     if read.ok && weapon != 0 && is_type(e, weapon, VTBL_WEAPON) {
-        e.with_stack(260, |e, at| {
+        let size = (path.len() as u32 + 1).next_multiple_of(4);
+        e.with_stack(size, |e, at| {
             e.mem.write(at.addr(), &path);
             e.mem.set_u8(at.addr() + path.len() as u32, 0);
             e.vcall(weapon + WEAPON_WORLD_MODEL, SET_MODEL, &args![at]);

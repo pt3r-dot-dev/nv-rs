@@ -160,12 +160,14 @@ fn a_reputation_icon_is_chosen_by_tier() {
     for rep in [0, no_id, unknown] {
         assert_eq!(e.site(0x0061_5855, &[rep, 0x011c_bd5c]), None);
     }
-    assert!(freed.borrow().is_empty());
+    // Only the engine's hand-out block was freed so far, as it grew: "sad.dds" (8 bytes), then
+    // "Pain.DDS" (9), then "happy.dds" (10).
+    assert_eq!(freed.borrow().len(), 2);
     reputation_icons::set(&mut e, reputation, reputation_icons::SAD, b"");
-    assert_eq!(freed.borrow().len(), 1, "sad.dds's copy");
+    assert_eq!(freed.borrow().len(), 3, "sad.dds's copy");
     assert_eq!(e.site(0x0061_594c, &[reputation, 0x011c_bad0]), None);
     reputation_icons::set(&mut e, reputation, reputation_icons::SAD, b"x.dds");
-    assert_eq!(freed.borrow().len(), 1, "an empty copy is not freed");
+    assert_eq!(freed.borrow().len(), 3, "an empty copy is not freed");
 }
 
 /// The stand-in of an actor base's `GetCombatStyle` (vtable +0x188).

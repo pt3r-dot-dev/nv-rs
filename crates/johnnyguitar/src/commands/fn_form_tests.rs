@@ -222,9 +222,10 @@ fn items(e: &Engine, head: u32) -> Vec<u32> {
 }
 
 /// ClearArmorAltTexture: -1 empties the model's list (the head node's item and link cleared, the
-/// other nodes freed, not the swaps); an index takes the first swap of that index out of the list
-/// (the node holding it takes the next node's item and link and that node is freed, or the last
-/// node is unlinked and freed), not freeing the swap; the result 1, or 0 for an index no swap has.
+/// other nodes freed, not the swaps); an index takes the swap of that index out of the list as
+/// the release's `tList::Remove` does (a node behind the head is unlinked from the node before it
+/// and freed; the head takes its next node's item and link and that node is freed), not freeing
+/// the swap; the result 1, or 0 for an index no swap has.
 /// Models 1 to 4 are the biped and world ones at +0x7C, +0x9C, +0xBC, +0xDC.
 #[test]
 fn armor_alt_texture_clears_or_removes() {
@@ -264,15 +265,16 @@ fn armor_alt_texture_clears_or_removes() {
         call(&mut e, CLEAR_ARMOR_ALT_TEXTURE, &[form(1), int(2), int(1)]).1,
         1.0
     );
+    // The middle node, behind the head: unlinked and freed.
     assert_eq!(items(&e, biped + 0x18), [s0, s2]);
-    assert_eq!(*freed.borrow(), [wn, n2]);
+    assert_eq!(*freed.borrow(), [wn, n1]);
     // The last node, behind the head: unlinked and freed.
     assert_eq!(
         call(&mut e, CLEAR_ARMOR_ALT_TEXTURE, &[form(1), int(2), int(2)]).1,
         1.0
     );
     assert_eq!(items(&e, biped + 0x18), [s0]);
-    assert_eq!(*freed.borrow(), [wn, n2, n1]);
+    assert_eq!(*freed.borrow(), [wn, n1, n2]);
     // No such index: the result 0, nothing freed.
     assert_eq!(
         call(&mut e, CLEAR_ARMOR_ALT_TEXTURE, &[form(1), int(2), int(9)]).1,

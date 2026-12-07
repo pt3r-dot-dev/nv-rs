@@ -44,7 +44,8 @@ fn installed_every_seam_is_johnnyguitars() {
 }
 
 /// The world map's icon: a marker with its own path answers it (a copy in the game's heap, the one
-/// it replaces freed); any other the game's entry for its kind (the kind's low 16 bits).
+/// it replaces freed; the seam hands out this engine's copy of it); any other the game's entry for
+/// its kind (the kind's low 16 bits).
 #[test]
 fn a_marker_icon_is_its_own_or_the_games() {
     let (mut e, freed) = engine(true);
@@ -61,23 +62,57 @@ fn a_marker_icon_is_its_own_or_the_games() {
         Some(0x0107_5100)
     );
     marker_icons::set(&mut e, marker, b"b.dds");
+    assert_eq!(freed.borrow().len(), 1, "the replaced copy");
     let second = e.site(0x0079_d330, &[marker, 3]).unwrap();
     assert_eq!(text(&e, second), b"b.dds");
-    assert_ne!(first, second);
-    assert_eq!(freed.borrow().as_slice(), &[first]);
 }
 
-/// The reputation icons: the level box's (no setting) by the tier its infamy and fame levels give,
-/// a message's by its setting's tier; a tier without a path, an unknown reputation or a level past
-/// the table leaves the game's (no answer). Paths are kept lower-cased, one copy per text; an
-/// empty path takes a tier's out.
+/// A path the world map holds is not the map's copy: a script replacing the marker's path (on
+/// another thread in the game) frees the map's copy while the reader's stays whole; only the
+/// reader's next read replaces it, and its block is freed only when a longer path needs more.
+#[test]
+fn a_replaced_marker_path_is_not_freed_under_its_reader() {
+    let (mut e, freed) = engine(true);
+    let refr = class(&mut e, true, false);
+    let marker = form(&mut e, refr, 0x3a, 0x0010_0001);
+    marker_icons::set(&mut e, marker, b"interface\\icons\\a.dds");
+    let held = e.site(0x0079_d330, &[marker, 0]).unwrap();
+    marker_icons::set(&mut e, marker, b"b.dds");
+    let replaced = freed.borrow().clone();
+    assert_eq!(replaced.len(), 1);
+    assert_ne!(replaced[0], held, "the reader's path is not the one freed");
+    assert_eq!(text(&e, replaced[0]), b"interface\\icons\\a.dds");
+    assert_eq!(text(&e, held), b"interface\\icons\\a.dds");
+    assert_eq!(e.site(0x0079_d330, &[marker, 0]), Some(held));
+    assert_eq!(text(&e, held), b"b.dds");
+    marker_icons::set(&mut e, marker, b"interface\\icons\\a much longer path.dds");
+    let longer = e.site(0x0079_d330, &[marker, 0]).unwrap();
+    assert_eq!(
+        text(&e, longer),
+        b"interface\\icons\\a much longer path.dds"
+    );
+    assert_eq!(
+        freed.borrow().last(),
+        Some(&held),
+        "the reader's own block, after its use"
+    );
+}
+
+/// The reputation icons: the level box's (no setting) by the tier its fame and infamy levels give
+/// (fame asked first; any pair the table does not name very happy), a message's by its setting's
+/// tier; a tier without a path or with an empty one, an unknown reputation or one without a form id
+/// leaves the game's (no answer). Paths are kept as given; a replaced copy is freed unless empty.
 #[test]
 fn a_reputation_icon_is_chosen_by_tier() {
-    let (mut e, _) = engine(true);
+    let (mut e, freed) = engine(true);
     let reputation = form(&mut e, 0x0104_ba24, 0x68, 0x0010_0010);
     let unknown = form(&mut e, 0x0104_ba24, 0x68, 0x0010_0011);
+    let no_id = form(&mut e, 0x0104_ba24, 0x68, 0);
     let levels = e.mem.alloc(8);
+    let asked = Rc::new(RefCell::new(Vec::new()));
+    let log = asked.clone();
     e.register_double(0x0061_6950, move |e, a| {
+        log.borrow_mut().push(a[1]);
         u32::from(e.mem.u8(levels + a[1])).into_ret()
     });
     reputation_icons::set(&mut e, reputation, reputation_icons::IN_PAIN, b"Pain.DDS");
@@ -86,57 +121,70 @@ fn a_reputation_icon_is_chosen_by_tier() {
         &mut e,
         reputation,
         reputation_icons::VERY_HAPPY,
-        b"pain.dds",
+        b"happy.dds",
     );
-    let pain = reputation_icons::get(&mut e, reputation, reputation_icons::IN_PAIN).unwrap();
-    assert_eq!(text(&e, pain), b"pain.dds");
-    assert_eq!(
-        reputation_icons::get(&mut e, reputation, reputation_icons::VERY_HAPPY),
-        Some(pain)
-    );
-    let sad = reputation_icons::get(&mut e, reputation, reputation_icons::SAD).unwrap();
-    // Infamy 2, fame 0: sad; infamy 1, fame 0: in pain; infamy 0, fame 0: neutral (no path).
-    for (infamy, fame, answer) in [(2u8, 0u8, Some(sad)), (1, 0, Some(pain)), (0, 0, None)] {
+    let answer = |e: &mut Engine, site: u32, words: &[u32]| e.site(site, words).map(|p| text(e, p));
+    // (infamy, fame): (2, 0) sad, (1, 0) in pain, (0, 0) neutral (no path), (0, 2) and (4, 0)
+    // very happy.
+    for (infamy, fame, path) in [
+        (2u8, 0u8, Some(&b"sad.dds"[..])),
+        (1, 0, Some(b"Pain.DDS")),
+        (0, 0, None),
+        (0, 2, Some(b"happy.dds")),
+        (4, 0, Some(b"happy.dds")),
+    ] {
         e.mem.set_u8(levels, infamy);
         e.mem.set_u8(levels + 1, fame);
-        assert_eq!(
-            e.site(0x0061_56a2, &[reputation]),
-            answer,
-            "{infamy} {fame}"
-        );
-        assert_eq!(e.site(0x0061_56fb, &[reputation]), answer);
+        asked.borrow_mut().clear();
+        for site in [0x0061_56a2, 0x0061_56fb] {
+            let got = answer(&mut e, site, &[reputation]);
+            assert_eq!(got.as_deref(), path, "{infamy} {fame}");
+        }
+        assert_eq!(*asked.borrow(), [1, 0, 1, 0], "fame, then infamy");
     }
-    e.mem.set_u8(levels, 4);
-    assert_eq!(e.site(0x0061_56a2, &[reputation]), None);
+    asked.borrow_mut().clear();
     assert_eq!(e.site(0x0061_56a2, &[unknown]), None);
+    assert!(asked.borrow().is_empty());
     // The messages: sRepNegativeGainIcon and sRepPositiveLossIcon sad, sRepNegativeLossIcon and
     // sRepPositiveGainIcon very happy, any other in pain.
-    for (site, setting, answer) in [
-        (0x0061_594c, 0x011c_bad0, sad),
-        (0x0061_5b19, 0x011c_bc34, sad),
-        (0x0061_5c04, 0x011c_ba00, pain),
-        (0x0061_5855, 0x011c_bd5c, pain),
-        (0x0061_5e06, 0x011c_0000, pain),
+    for (site, setting, path) in [
+        (0x0061_594c, 0x011c_bad0, &b"sad.dds"[..]),
+        (0x0061_5b19, 0x011c_bc34, b"sad.dds"),
+        (0x0061_5c04, 0x011c_ba00, b"happy.dds"),
+        (0x0061_5855, 0x011c_bd5c, b"happy.dds"),
+        (0x0061_5e06, 0x011c_0000, b"Pain.DDS"),
     ] {
-        assert_eq!(
-            e.site(site, &[reputation, setting]),
-            Some(answer),
-            "{site:08x}"
-        );
+        let got = answer(&mut e, site, &[reputation, setting]);
+        assert_eq!(got.as_deref(), Some(path), "{site:08x}");
     }
-    assert_eq!(e.site(0x0061_5855, &[0, 0x011c_bd5c]), None);
-    assert_eq!(e.site(0x0061_5855, &[unknown, 0x011c_bd5c]), None);
+    for rep in [0, no_id, unknown] {
+        assert_eq!(e.site(0x0061_5855, &[rep, 0x011c_bd5c]), None);
+    }
+    assert!(freed.borrow().is_empty());
     reputation_icons::set(&mut e, reputation, reputation_icons::SAD, b"");
+    assert_eq!(freed.borrow().len(), 1, "sad.dds's copy");
     assert_eq!(e.site(0x0061_594c, &[reputation, 0x011c_bad0]), None);
+    reputation_icons::set(&mut e, reputation, reputation_icons::SAD, b"x.dds");
+    assert_eq!(freed.borrow().len(), 1, "an empty copy is not freed");
 }
 
-/// A reference for the accuracy tests: an actor (`IsActor` true) of the given base, its extra list
-/// at +0x44.
+/// The stand-in of an actor base's `GetCombatStyle` (vtable +0x188).
+const BASE_STYLE_FN: u32 = 0x0f10_0020;
+
+/// A reference for the accuracy tests: an actor of the given base (+0x20), its extra list at +0x44.
 fn actor(e: &mut Engine, id: u32, base: u32) -> u32 {
     let vtable = class(e, true, true);
     let actor = form(e, vtable, 0x3b, id);
     e.mem.set_u32(actor + 0x20, base);
     actor
+}
+
+/// An actor base (an NPC) whose `GetCombatStyle` answers the word at `style_at`.
+fn actor_base(e: &mut Engine, id: u32, style_at: u32) -> u32 {
+    let vtable = class(e, false, false);
+    e.mem.set_u32(vtable + 0x188, BASE_STYLE_FN);
+    e.register_double(BASE_STYLE_FN, move |e, _| e.mem.u32(style_at).into_ret());
+    form(e, vtable, 0x2a, id)
 }
 
 /// A faction rank (`FactionRank`: the faction, the rank byte).
@@ -147,15 +195,19 @@ fn rank(e: &mut Engine, faction: u32, rank: i8) -> u32 {
     at
 }
 
-/// The NPC accuracy: the gun spread times the actor's, its base's, its combat style's and each
-/// faction's multiplier (the base's ranks of 0 or more and the faction changes', once each); a
-/// spread of 0 stays 0; before any multiplier the spread is left as it is, with no game call.
+/// The NPC accuracy: the gun spread times, in a double, the actor's, its base's, its combat
+/// style's (the base's, or its `ExtraCombatStyle`'s) and each faction's multiplier (the base's
+/// ranks of 0 or more, then the faction changes', a faction in both counted twice), 1 for none; a
+/// new game clears the actors' multipliers only.
 #[test]
 fn the_gun_spread_takes_the_multipliers() {
     let (mut e, _) = engine(true);
     let other = class(&mut e, false, false);
-    let base = form(&mut e, other, 0x2a, 0x0020_0001);
+    let style_at = e.mem.alloc(4);
+    let base = actor_base(&mut e, 0x0020_0001, style_at);
     let style = form(&mut e, other, 0x4a, 0x0020_0002);
+    let own_style = form(&mut e, other, 0x4a, 0x0020_0003);
+    e.mem.set_u32(style_at, style);
     let factions: Vec<u32> = (0..3)
         .map(|k| form(&mut e, other, 0x08, 0x0020_0010 + k))
         .collect();
@@ -170,76 +222,93 @@ fn the_gun_spread_takes_the_multipliers() {
     let head = list(&mut e, &ranks);
     e.mem.set_u32(base + 0x5c, e.mem.u32(head));
     e.mem.set_u32(base + 0x60, e.mem.u32(head + 4));
-    let calls = Rc::new(RefCell::new(0u32));
-    let count = calls.clone();
-    e.register_double(0x0056_af40, move |_, _| {
-        *count.borrow_mut() += 1;
-        0u32.into_ret()
-    });
-    e.register_double(0x008a_7f80, move |_, _| style.into_ret());
-    let changes = e.mem.alloc(0x10);
-    let no_changes = Rc::new(RefCell::new(true));
-    let none = no_changes.clone();
-    e.register_double(0x0041_0220, move |_, a| {
-        assert_eq!(a[1], 0x5e);
-        if *none.borrow() {
-            0u32.into_ret()
-        } else {
-            changes.into_ret()
-        }
+    let found = e.mem.alloc(12);
+    let blocks = [e.mem.alloc(0x10), e.mem.alloc(0x10), e.mem.alloc(0x10)];
+    e.register_double(0x0041_0220, move |e, a| {
+        let k = match a[1] {
+            0x2e => 0usize,
+            0x5e => 1,
+            0x69 => 2,
+            other => panic!("extra type {other:#x}"),
+        };
+        assert_eq!(a[0], shooter + 0x44);
+        let on = e.mem.u32(found + 4 * k as u32) != 0;
+        (if on { blocks[k] } else { 0 }).into_ret()
     });
     let spread = 2.0f32.to_bits();
     assert_eq!(e.site(0x0052_4019, &[shooter, 2, spread]), Some(spread));
-    assert_eq!(*calls.borrow(), 0, "no game call before a multiplier");
-    npc_accuracy::set(&mut e, shooter, 0.5);
-    npc_accuracy::set(&mut e, base, 3.0);
-    npc_accuracy::set(&mut e, style, 0.25);
-    for (k, m) in [5.0f32, 7.0, 11.0].into_iter().enumerate() {
-        npc_accuracy::set(&mut e, factions[k], m);
+    npc_accuracy::set(&mut e, npc_accuracy::ACTOR_REF, 0x0020_0100, 0.5);
+    npc_accuracy::set(&mut e, npc_accuracy::ACTOR_BASE, 0x0020_0001, 3.0);
+    npc_accuracy::set(&mut e, npc_accuracy::COMBAT_STYLE, 0x0020_0002, 0.25);
+    npc_accuracy::set(&mut e, npc_accuracy::COMBAT_STYLE, 0x0020_0003, 0.1);
+    for (k, m) in [5.0f32, 7.0, 0.3].into_iter().enumerate() {
+        npc_accuracy::set(&mut e, npc_accuracy::FACTION, 0x0020_0010 + k as u32, m);
     }
-    // 2 * 0.5 * 3 * 0.25 * 5 * 11 (faction 1's rank is below 0).
-    let answer = e.site(0x0052_4019, &[shooter, 2, spread]).unwrap();
-    assert_eq!(f32::from_bits(answer), 2.0 * 0.5 * 3.0 * 0.25 * 5.0 * 11.0);
+    let times = |spread: f32, ms: &[f32]| {
+        let product = ms.iter().fold(1.0f64, |p, &m| p * f64::from(m));
+        ((f64::from(spread) * product) as f32).to_bits()
+    };
+    // Faction 1's rank is below 0.
+    assert_eq!(
+        e.site(0x0052_4019, &[shooter, 2, spread]),
+        Some(times(2.0, &[0.5, 3.0, 0.25, 5.0, 0.3]))
+    );
     assert_eq!(e.site(0x0052_4019, &[shooter, 2, 0]), Some(0));
-    // Faction changes: faction 1 at rank 0 and faction 0 again, counted once.
+    // Faction changes: faction 1 at rank 0 and faction 0 again, counted again.
     let more = [rank(&mut e, factions[1], 0), rank(&mut e, factions[0], 1)];
     let changed = list(&mut e, &more);
-    e.mem.set_u32(changes + 0xc, changed);
-    *no_changes.borrow_mut() = false;
-    let answer = e.site(0x0052_4019, &[shooter, 2, spread]).unwrap();
+    e.mem.set_u32(blocks[1] + 0xc, changed);
+    e.mem.set_u32(found + 4, 1);
+    let tenth = 0.1f32.to_bits();
     assert_eq!(
-        f32::from_bits(answer),
-        2.0 * 0.5 * 3.0 * 0.25 * 5.0 * 7.0 * 11.0
+        e.site(0x0052_4019, &[shooter, 2, tenth]),
+        Some(times(0.1, &[0.5, 3.0, 0.25, 5.0, 0.3, 7.0, 5.0]))
+    );
+    // Its own combat style (ExtraCombatStyle) in place of its base's.
+    e.mem.set_u32(blocks[2] + 0xc, own_style);
+    e.mem.set_u32(found + 8, 1);
+    assert_eq!(
+        e.site(0x0052_4019, &[shooter, 2, tenth]),
+        Some(times(0.1, &[0.5, 3.0, 0.1, 5.0, 0.3, 7.0, 5.0]))
     );
     // A new game clears the actors' multipliers only.
     on_message(&mut e, msg::NEW_GAME);
-    assert_eq!(npc_accuracy::get(&mut e, shooter), 1.0);
-    assert_eq!(npc_accuracy::get(&mut e, base), 3.0);
-    npc_accuracy::remove(&mut e, base);
-    assert_eq!(npc_accuracy::get(&mut e, base), 1.0);
+    assert_eq!(
+        npc_accuracy::get(&e, npc_accuracy::ACTOR_REF, 0x0020_0100),
+        None
+    );
+    assert_eq!(
+        npc_accuracy::get(&e, npc_accuracy::ACTOR_BASE, 0x0020_0001),
+        Some(3.0)
+    );
 }
 
-/// A leveled creature's base for the multipliers is its template.
+/// A leveled creature's base for the multipliers is its `ExtraLeveledCreature`'s original base;
+/// its combat style is still its own base's.
 #[test]
-fn a_leveled_creature_takes_its_templates_multiplier() {
+fn a_leveled_creature_takes_its_original_bases_multiplier() {
     let (mut e, _) = engine(true);
     let other = class(&mut e, false, false);
-    let base = form(&mut e, other, 0x2b, 0x0020_0001);
-    let template = form(&mut e, other, 0x2b, 0x0020_0002);
+    let style_at = e.mem.alloc(4);
+    let base = actor_base(&mut e, 0x0020_0001, style_at);
+    let original = actor_base(&mut e, 0x0020_0002, style_at);
+    let style = form(&mut e, other, 0x4a, 0x0020_0003);
+    e.mem.set_u32(style_at, style);
     let creature = actor(&mut e, 0x0020_0100, base);
-    e.register_double(0x0056_af40, |_, _| 1u32.into_ret());
-    e.register_double(0x0042_1720, move |_, a| {
+    let leveled = e.mem.alloc(0x14);
+    e.mem.set_u32(leveled + 0xc, original);
+    e.mem.set_u32(leveled + 0x10, base);
+    e.register_double(0x0041_0220, move |_, a| {
         assert_eq!(a[0], creature + 0x44);
-        template.into_ret()
+        (if a[1] == 0x2e { leveled } else { 0 }).into_ret()
     });
-    e.register_double(0x008a_7f80, |_, _| 0u32.into_ret());
-    e.register_double(0x0041_0220, |_, _| 0u32.into_ret());
-    npc_accuracy::set(&mut e, base, 3.0);
-    npc_accuracy::set(&mut e, template, 0.5);
+    npc_accuracy::set(&mut e, npc_accuracy::ACTOR_BASE, 0x0020_0001, 3.0);
+    npc_accuracy::set(&mut e, npc_accuracy::ACTOR_BASE, 0x0020_0002, 0.5);
+    npc_accuracy::set(&mut e, npc_accuracy::COMBAT_STYLE, 0x0020_0003, 0.25);
     let answer = e
         .site(0x0052_4019, &[creature, 2, 4.0f32.to_bits()])
         .unwrap();
-    assert_eq!(f32::from_bits(answer), 2.0);
+    assert_eq!(f32::from_bits(answer), 4.0 * 0.5 * 0.25);
 }
 
 /// The dialogue response override: on the built response, the info's override for the record's

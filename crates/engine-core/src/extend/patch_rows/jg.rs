@@ -7,8 +7,9 @@
 //! `SleepWaitMenu`'s click handler) need no row.
 //!
 //! Step "jg-systems": the game seams of the JohnnyGuitar systems its setters fill (map marker
-//! icons, reputation icons, NPC accuracy, dialogue response overrides; `JohnnyPatches::Init`),
-//! installed while JohnnyGuitar answers "installed".
+//! icons, reputation icons, NPC accuracy, dialogue response overrides; the 5.28 release's
+//! `JohnnyPatches::Install` and `JohnnyFixes::Install`), installed while JohnnyGuitar answers
+//! "installed".
 
 use super::super::Entry;
 use super::JG;
@@ -63,8 +64,9 @@ pub(in super::super) const SITES: &[Entry] = &[
     // `TESObjectCELL::SaveRenderFailureData` 005586e0, the reference's +0x130 (0055d480), its
     // `GetFormDetailedString` (0055d540), `InitItem` 0055d760 (three).
     row(0x0048_6903),
-    // `NPCAccuracy::Install`'s `ReplaceCall(0x524019, ..)`: FireWeapon's (00523150) call of the
-    // actor's stat 2 (008b0dd0) for the gun spread, its answer times the multipliers.
+    // `NPCAccuracy::Install`'s `HookNPCAccuracy<0x0524019>` (a `WriteRelCall` over the call):
+    // FireWeapon's (00523150) call of the actor's stat 2 (008b0dd0) for the gun spread, its answer
+    // times the multipliers.
     systems(0x0052_4019),
     row(0x0055_8796),
     row(0x0055_d498),

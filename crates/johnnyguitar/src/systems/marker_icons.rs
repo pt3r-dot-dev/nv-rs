@@ -19,8 +19,9 @@ const DEFAULT_ICONS: u32 = 0x011a_0404;
 #[derive(Default)]
 pub struct MarkerIcons(Mutex<HashMap<u32, u32>>);
 
-fn icons(e: &mut Engine) -> std::sync::MutexGuard<'_, HashMap<u32, u32>> {
-    e.ext_free::<MarkerIcons>()
+fn icons(e: &Engine) -> std::sync::MutexGuard<'_, HashMap<u32, u32>> {
+    e.ext_get::<MarkerIcons>()
+        .expect("JohnnyGuitar's marker icons, made at its install")
         .0
         .lock()
         .unwrap_or_else(|p| p.into_inner())
@@ -32,7 +33,7 @@ pub fn install(e: &mut Engine) {
     e.on_site(SITE, site);
 }
 
-// Translated from JohnnyGuitar NVSE 5.28 (c87905e), JG/internal/JG/ExtraMarkerIcons.cpp:
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/internal/JG/ExtraMarkerIcons.cpp:
 // SetMapMarkerIcon.
 /// The marker's icon path: a copy of `path` in the game's heap, the one it replaces freed.
 pub fn set(e: &mut Engine, marker: u32, path: &[u8]) {
@@ -44,18 +45,21 @@ pub fn set(e: &mut Engine, marker: u32, path: &[u8]) {
     }
 }
 
-// Translated from JohnnyGuitar NVSE 5.28 (c87905e), JG/internal/JG/ExtraMarkerIcons.cpp:
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/internal/JG/ExtraMarkerIcons.cpp:
 // GetMapMarker.
-/// The marker's icon path (guest text): its own, else the game's for `kind`.
+/// The marker's icon path (guest text): its own, read while the map is locked and handed out as
+/// this engine's copy ([`super::hand_out`]: a script on another thread may replace and free the
+/// map's copy while the world map still reads it), else the game's for `kind`.
 pub fn icon(e: &mut Engine, marker: u32, kind: u16) -> u32 {
     let id = super::form_id(e, marker);
-    if let Some(&path) = icons(e).get(&id) {
-        return path;
+    let own = icons(e).get(&id).map(|&path| e.mem.cstr(path));
+    match own {
+        Some(text) => super::hand_out(e, &text),
+        None => e.mem.u32(DEFAULT_ICONS + 4 * u32::from(kind)),
     }
-    e.mem.u32(DEFAULT_ICONS + 4 * u32::from(kind))
 }
 
-// Translated from JohnnyGuitar NVSE 5.28 (c87905e), JG/internal/JG/ExtraMarkerIcons.cpp:
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/internal/JG/ExtraMarkerIcons.cpp:
 // GetMapMarkerHook.
 /// The seam (words: the marker, its icon kind; JohnnyGuitar's `GetMapMarker` takes the kind's 16
 /// bits): always answers, as the patched code always calls it.

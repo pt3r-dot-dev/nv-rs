@@ -6,6 +6,8 @@
 //! value above 0, an idle that is an idle form (or none), flags other than `0xFFFFFFFF` (their low
 //! byte, the response's `bUseEmotion`). Kept for the run, never saved or cleared.
 //!
+//! `JohnnyFixes::Install` puts the jump in.
+//!
 //! Left out: JohnnyGuitar's game setting `iOverrideDialogueEmotionValues` (from 1 an emotion
 //! other than neutral takes `iStandardEmotionValue`) is one of its own settings, not built here;
 //! JohnnyGuitar starts it at 0, where it does nothing. Its cache of the responses read at a topic
@@ -62,14 +64,14 @@ pub fn install(e: &mut Engine) {
     e.on_site(SITE, site);
 }
 
-// Translated from JohnnyGuitar NVSE 5.28 (c87905e), JG/internal/JG/DialogueResponseOverride.cpp:
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/internal/JG/DialogueResponseOverride.cpp:
 // Set.
 /// Response `number` of the topic info with form id `info` takes `values`.
 pub fn set(e: &mut Engine, info: u32, number: u32, values: Override) {
     overrides(e).entry(info).or_default().insert(number, values);
 }
 
-// Translated from JohnnyGuitar NVSE 5.28 (c87905e), JG/internal/JG/DialogueResponseOverride.cpp:
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/internal/JG/DialogueResponseOverride.cpp:
 // Remove.
 /// Response `number`'s override taken out (the info's entry with it when it was the last).
 pub fn remove(e: &mut Engine, info: u32, number: u32) {
@@ -92,7 +94,7 @@ fn takes_idle(e: &Engine, idle: u32) -> bool {
     idle == 0 || super::vtable(e, idle) == IDLE_VTABLE
 }
 
-// Translated from JohnnyGuitar NVSE 5.28 (c87905e), JG/internal/JG/DialogueResponseOverride.cpp:
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/internal/JG/DialogueResponseOverride.cpp:
 // DialogueResponse_Init (asm_jumpManHook).
 /// The seam (words: the response, quest, topic, info, speaker, the response record): the info's
 /// override for the record's response number written into the response. JohnnyGuitar reads the

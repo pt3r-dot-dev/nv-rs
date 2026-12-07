@@ -4,7 +4,7 @@
 //! interior cell's lighting (`SetInteriorLightingTraitNumeric`) and an effect shader's data
 //! (`SetEffectShaderTraitNumeric`).
 
-use super::{console_print, Handlers};
+use super::{console_echo, Handlers};
 use engine_core::prelude::*;
 use nvse::args::f64_to_i32;
 use nvse::commands::string::dtoui3;
@@ -48,29 +48,23 @@ fn is_type(e: &Engine, form: u32, vtable: u32) -> bool {
 /// `TESForm::GetFormByNumericID` (`004839C0`, `cdecl`, the id).
 const FORM_BY_ID: u32 = 0x0048_39c0;
 
-/// `TESForm::IsObject` (vtable +0xE8 by JohnnyGuitar's `TESForm.hpp`) and `IsReference`
-/// (+0xF0), both taking only `this`.
-const IS_OBJECT: u32 = 0xe8;
+/// `TESForm::IsReference` (vtable +0xF0, taking only `this`) and a reference's base (+0x20).
 const IS_REFERENCE: u32 = 0xf0;
+const REFR_BASE: u32 = 0x20;
 
-// Translated from JohnnyGuitar NVSE 5.28 (c87905e), JG/internal/JG/ScriptUtils.cpp:
-// ScriptUtils::GetTESObject.
-/// A reference's base object (when it has one), else the form itself when it is an object; 0
-/// otherwise.
-fn tes_object(e: &mut Engine, form: u32) -> u32 {
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), nvse/nvse/GameForms.cpp: GetTESForm.
+/// A reference's base (when it has one), else the form itself.
+fn tes_form(e: &mut Engine, form: u32) -> u32 {
     if form == 0 {
         return 0;
     }
     if e.vcall(form, IS_REFERENCE, &args![]).bool() {
-        let base = nvse::commands::base_form(e, form);
+        let base = e.mem.u32(form + REFR_BASE);
         if base != 0 {
             return base;
         }
     }
-    if e.vcall(form, IS_OBJECT, &args![]).bool() {
-        return form;
-    }
-    0
+    form
 }
 
 // ---- weapons ----
@@ -84,7 +78,7 @@ const WEAPON_1ST_PERSON_MOD_OBJECTS: u32 = 0x254;
 /// `TESModel::SetModel` (vtable +0x18, the path).
 const SET_MODEL: u32 = 0x18;
 
-// Translated from JohnnyGuitar NVSE 5.28 (c87905e), JG/functions/fn_form.cpp:
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_form.cpp:
 // Cmd_SetWeapon1stPersonModel_Execute.
 /// The weapon's first-person static (0) or one of its mod combinations' (1 to 7: mod 1, 2, 12,
 /// 3, 13, 23, 123) set to the static, or cleared without one; the result 1. Not a weapon, not a
@@ -116,7 +110,7 @@ fn set_weapon_1st_person_model(e: &mut Engine, w: &[u32]) -> Ret {
     handled(true)
 }
 
-// Translated from JohnnyGuitar NVSE 5.28 (c87905e), JG/functions/fn_form.cpp:
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_form.cpp:
 // Cmd_SetWeaponWorldModelPath_Execute.
 /// The weapon's world model set to the path (its `SetModel`, the path in a `MAX_PATH` buffer on
 /// the stack); the result 1. Not a weapon: the result 0.
@@ -144,17 +138,17 @@ fn set_weapon_world_model_path(e: &mut Engine, w: &[u32]) -> Ret {
 const EQUIP_TYPE: u32 = 4;
 const EQUIP_TYPES: i32 = 14;
 
-// Translated from JohnnyGuitar NVSE 5.28 (c87905e), JG/functions/fn_form.cpp:
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_form.cpp:
 // Cmd_SetEquipType_Execute.
-/// The equip type (0 to 13) of the form's object (a reference's base object) set; the result 1.
-/// A form without an equip type, or a type out of range: the result 0.
+/// The equip type (0 to 13) of the form (a reference's base) set; the result 1. A form without an
+/// equip type, or a type out of range: the result 0.
 fn set_equip_type(e: &mut Engine, w: &[u32]) -> Ret {
     let a = CommandArgs::new(w);
     a.set_result(e, 0.0);
     let read = Read::of(e, &a);
     let (form, kind) = (read.form(0), read.int(1, u32::MAX) as i32);
     if read.ok && form != 0 && (0..EQUIP_TYPES).contains(&kind) {
-        let object = tes_object(e, form);
+        let object = tes_form(e, form);
         let equip = nvse::commands::dynamic_cast(
             e,
             object,
@@ -177,17 +171,14 @@ const ARMOR_BIPED_MODEL_FORM: u32 = 0x70;
 const BIPED_MODELS: u32 = 0xc;
 const WORLD_MODELS: u32 = 0x4c;
 const MODEL_SIZE: u32 = 0x20;
-/// `TESModelTextureSwap::kTextureSwaps` (+0x18, a `BSSimpleList<TEX_SWAP*>`: the item, then the
-/// next node) and `TEX_SWAP::iObjectIndex` (+4).
-const TEXTURE_SWAPS: u32 = 0x18;
-const SWAP_OBJECT_INDEX: u32 = 4;
-/// `TESModelTextureSwap::ClearTexSwapList` (`0048ADE0`, `thiscall`).
-const CLEAR_TEX_SWAP_LIST: u32 = 0x0048_ade0;
-/// `MemoryManager::Deallocate` (`00AA4060`, `thiscall` on the manager): `BSMemory::free`, which
-/// JohnnyGuitar's `delete` of a game object goes through.
+/// `TESModelTextureSwap::textureList` (+0x18, a `tList<Texture>`: its head node in place, each
+/// node the item, then the next node) and `Texture::index3D` (+4).
+const TEXTURE_LIST: u32 = 0x18;
+const TEXTURE_INDEX: u32 = 4;
+/// `MemoryManager::Deallocate` (`00AA4060`, `thiscall` on the manager): `BSMemory::free`.
 const DEALLOCATE: u32 = 0x00aa_4060;
 
-// Translated from JohnnyGuitar NVSE 5.28 (c87905e), JG/functions/fn_form.cpp: GetArmorModel.
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_form.cpp: GetArmorModel.
 /// The armor's male (1) or female (2) biped model, or its male (3) or female (4) world model.
 fn armor_model(armor: u32, which: u32) -> Option<u32> {
     let form = armor + ARMOR_BIPED_MODEL_FORM;
@@ -207,42 +198,71 @@ fn heap_free(e: &mut Engine, block: u32) {
     );
 }
 
-// Translated from JohnnyGuitar NVSE 5.28 (c87905e),
-// JG/internal/Game/Bethesda/TESModelTextureSwap.cpp: TESModelTextureSwap::RemoveTexSwap (GAME),
-// with JG/internal/Game/Bethesda/BSSimpleList.inl: BSSimpleList::Remove, IsEmpty, ~BSSimpleList.
-/// The first swap of the object index taken out of the model's list and freed: the node holding
-/// it takes the next node's item and link and that node is freed (the last node just empties).
-/// -1 or no such swap: nothing.
-fn remove_tex_swap(e: &mut Engine, model: u32, index: i32) {
-    if index == -1 {
-        return;
-    }
-    let mut node = model + TEXTURE_SWAPS;
-    while node != 0 && !(e.mem.u32(node + 4) == 0 && e.mem.u32(node) == 0) {
-        let swap = e.mem.u32(node);
-        if swap != 0 && e.mem.u32(swap + SWAP_OBJECT_INDEX) as i32 == index {
-            let next = e.mem.u32(node + 4);
-            if next != 0 {
-                e.mem.set_u32(node + 4, e.mem.u32(next + 4));
-                e.mem.set_u32(node, e.mem.u32(next));
-                e.mem.set_u32(next + 4, 0);
-                e.mem.set_u32(next, 0);
-                heap_free(e, next);
-            } else {
-                e.mem.set_u32(node, 0);
-            }
-            heap_free(e, swap);
-            return;
-        }
-        node = e.mem.u32(node + 4);
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), nvse/nvse/GameTypes.h: tList::RemoveAll.
+/// The list emptied: the head node's item and link cleared and every other node freed (the items
+/// are not).
+fn remove_all(e: &mut Engine, head: u32) {
+    let mut node = e.mem.u32(head + 4);
+    e.mem.set_u32(head, 0);
+    e.mem.set_u32(head + 4, 0);
+    while node != 0 {
+        let next = e.mem.u32(node + 4);
+        heap_free(e, node);
+        node = next;
     }
 }
 
-// Translated from JohnnyGuitar NVSE 5.28 (c87905e), JG/functions/fn_form.cpp:
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), nvse/nvse/GameTypes.h: ListNode::RemoveMe.
+/// The node takes its next node's item and link and that node is freed (the node itself answered);
+/// the last node just loses its item (none answered).
+fn remove_me(e: &mut Engine, node: u32) -> u32 {
+    let next = e.mem.u32(node + 4);
+    if next != 0 {
+        e.mem.set_u32(node, e.mem.u32(next));
+        e.mem.set_u32(node + 4, e.mem.u32(next + 4));
+        heap_free(e, next);
+        return node;
+    }
+    e.mem.set_u32(node, 0);
+    0
+}
+
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), nvse/nvse/GameTypes.h: ListNode::RemoveNext.
+/// The node's next node unlinked and freed; the new next answered.
+fn remove_next(e: &mut Engine, node: u32) -> u32 {
+    let next = e.mem.u32(node + 4);
+    e.mem.set_u32(node + 4, e.mem.u32(next + 4));
+    heap_free(e, next);
+    e.mem.u32(node + 4)
+}
+
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), nvse/nvse/GameTypes.h: tList::Remove.
+/// Every node holding `item` taken out of the list (the item is not freed).
+fn remove(e: &mut Engine, head: u32, item: u32) {
+    let (mut node, mut prev) = (head, 0);
+    loop {
+        if e.mem.u32(node) == item {
+            node = if prev != 0 {
+                remove_next(e, prev)
+            } else {
+                remove_me(e, node)
+            };
+        } else {
+            prev = node;
+            node = e.mem.u32(node + 4);
+        }
+        if node == 0 {
+            return;
+        }
+    }
+}
+
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_form.cpp:
 // Cmd_ClearArmorAltTexture_Execute.
-/// The armor model's texture swaps (1 to 4: male, female biped; male, female world) cleared for
-/// -1, else the swap of that object index removed; the result 1. Not an armor or another model:
-/// the result 0.
+/// The armor model's texture swaps (1 to 4: male, female biped; male, female world): -1 empties
+/// the list, the result 1; an index takes the first swap of that index out of the list, the result
+/// 1, or 0 when there is none. The swaps themselves stay allocated, as JohnnyGuitar leaves them.
+/// Not an armor or another model: the result 0.
 fn clear_armor_alt_texture(e: &mut Engine, w: &[u32]) -> Ret {
     let a = CommandArgs::new(w);
     a.set_result(e, 0.0);
@@ -254,134 +274,81 @@ fn clear_armor_alt_texture(e: &mut Engine, w: &[u32]) -> Ret {
     let Some(model) = armor_model(armor, which) else {
         return handled(true);
     };
+    let head = model + TEXTURE_LIST;
     if index as i32 == -1 {
-        e.call(CLEAR_TEX_SWAP_LIST, &args![model]);
-    } else {
-        remove_tex_swap(e, model, index as i32);
+        remove_all(e, head);
+        a.set_result(e, 1.0);
+        return handled(true);
     }
-    a.set_result(e, 1.0);
+    let mut node = head;
+    while node != 0 {
+        let swap = e.mem.u32(node);
+        if swap != 0 && e.mem.u32(swap + TEXTURE_INDEX) == index {
+            remove(e, head, swap);
+            a.set_result(e, 1.0);
+            break;
+        }
+        node = e.mem.u32(node + 4);
+    }
     handled(true)
 }
 
 // ---- interior lighting ----
 
-/// `TESObjectCELL::GetInteriorData` (`00544600`, `thiscall`): the cell's `InteriorCellData`, 0 for
-/// an exterior.
-const INTERIOR_DATA: u32 = 0x0054_4600;
+/// `TESObjectCELL::cellFlags` (+0x24, bit 0 interior) and `coords.interior` (+0x48, its
+/// `LightingData`).
+const CELL_FLAGS: u32 = 0x24;
+const CELL_INTERIOR: u8 = 1;
+const CELL_LIGHTING: u32 = 0x48;
 
-/// JohnnyGuitar's `InteriorDataTraits` (`fn_form.cpp`), in its order from 0.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum InteriorDataTrait {
-    AmbientRed,
-    AmbientGreen,
-    AmbientBlue,
-    DirectionalRed,
-    DirectionalGreen,
-    DirectionalBlue,
-    DirectionalXy,
-    DirectionalZ,
-    DirectionalFade,
-    FogRed,
-    FogGreen,
-    FogBlue,
-    FogNear,
-    FogFar,
-    FogPower,
-    ClipDistance,
-}
-
-impl InteriorDataTrait {
-    const ALL: [InteriorDataTrait; 16] = {
-        use InteriorDataTrait::*;
-        [
-            AmbientRed,
-            AmbientGreen,
-            AmbientBlue,
-            DirectionalRed,
-            DirectionalGreen,
-            DirectionalBlue,
-            DirectionalXy,
-            DirectionalZ,
-            DirectionalFade,
-            FogRed,
-            FogGreen,
-            FogBlue,
-            FogNear,
-            FogFar,
-            FogPower,
-            ClipDistance,
-        ]
-    };
-
-    /// `InRange`: the trait of a value above `NONE` (-1) and below `COUNT` (16).
-    fn of(value: i32) -> Option<InteriorDataTrait> {
-        usize::try_from(value)
-            .ok()
-            .and_then(|i| Self::ALL.get(i).copied())
-    }
-}
-
-// Translated from JohnnyGuitar NVSE 5.28 (c87905e), JG/functions/fn_form.cpp:
-// SetInteriorDataValue.
-/// The trait's field of the interior data (`InteriorCellData`: the ambient, directional and fog
-/// colours at +0, +4, +8 as red, green, blue bytes; fog near +0xC, far +0x10; directional XY
-/// +0x14 and Z +0x18 as integers; fade +0x1C, clip distance +0x20, fog power +0x24) set to the
-/// value, converted as MSVC does; false for no data.
-fn set_interior_data_value(
-    e: &mut Engine,
-    data: u32,
-    which: InteriorDataTrait,
-    value: f32,
-) -> bool {
-    use InteriorDataTrait::*;
-    if data == 0 {
-        return false;
-    }
-    let int = f64_to_i32(f64::from(value));
-    match which {
-        AmbientRed => e.mem.set_u8(data, int as u8),
-        AmbientGreen => e.mem.set_u8(data + 1, int as u8),
-        AmbientBlue => e.mem.set_u8(data + 2, int as u8),
-        DirectionalRed => e.mem.set_u8(data + 4, int as u8),
-        DirectionalGreen => e.mem.set_u8(data + 5, int as u8),
-        DirectionalBlue => e.mem.set_u8(data + 6, int as u8),
-        DirectionalXy => e.mem.set_u32(data + 0x14, int as u32),
-        DirectionalZ => e.mem.set_u32(data + 0x18, int as u32),
-        DirectionalFade => e.mem.set_f32(data + 0x1c, value),
-        FogRed => e.mem.set_u8(data + 8, int as u8),
-        FogGreen => e.mem.set_u8(data + 9, int as u8),
-        FogBlue => e.mem.set_u8(data + 0xa, int as u8),
-        FogNear => e.mem.set_f32(data + 0xc, value),
-        FogFar => e.mem.set_f32(data + 0x10, value),
-        FogPower => e.mem.set_f32(data + 0x24, value),
-        ClipDistance => e.mem.set_f32(data + 0x20, value),
-    }
-    true
-}
-
-// Translated from JohnnyGuitar NVSE 5.28 (c87905e), JG/functions/fn_form.cpp:
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_form.cpp:
 // Cmd_SetInteriorLightingTraitNumeric_Execute.
-/// The interior cell's lighting trait (0 to 15) set to the value: the result 1, or 0 for a cell
-/// without interior data; echoed `SetInteriorLightingTraitNumeric %d >> %.2f` in the console.
-/// Not a cell or a trait out of range: the result 0, no echo.
+/// The interior cell's lighting trait (0 to 15) set to the value (`LightingData`: the ambient,
+/// directional and fog colours at +0, +4, +8 as red, green, blue bytes; directional XY +0x14 and Z
+/// +0x18 as integers, converted as MSVC does; fade +0x1C, fog near +0xC, far +0x10, power +0x24,
+/// clip distance +0x20), the result 1, echoed `SetInteriorLightingTraitNumeric %d >> %.2f` in
+/// console mode. Not a cell, an exterior or a trait out of range: the result 0, no echo; so too
+/// an interior without lighting data, which JohnnyGuitar writes through unchecked.
 fn set_interior_lighting_trait_numeric(e: &mut Engine, w: &[u32]) -> Ret {
     let a = CommandArgs::new(w);
     a.set_result(e, 0.0);
     let read = Read::of(e, &a);
-    let (cell, raw, value) = (read.form(0), read.int(1, u32::MAX), read.float(2, -1.0));
-    let Some(which) = InteriorDataTrait::of(raw as i32) else {
+    let (cell, which, value) = (read.form(0), read.int(1, u32::MAX), read.float(2, -1.0));
+    if !(read.ok && cell != 0 && is_type(e, cell, VTBL_CELL)) {
         return handled(true);
-    };
-    if read.ok && cell != 0 && is_type(e, cell, VTBL_CELL) {
-        let data = e.call(INTERIOR_DATA, &args![cell]).u32();
-        let set = set_interior_data_value(e, data, which, value);
-        a.set_result(e, if set { 1.0 } else { 0.0 });
-        console_print(
-            e,
-            b"SetInteriorLightingTraitNumeric %d >> %.2f",
-            &args![raw, f64::from(value)],
-        );
     }
+    if e.mem.u8(cell + CELL_FLAGS) & CELL_INTERIOR == 0 || which > 15 {
+        return handled(true);
+    }
+    let data = e.mem.u32(cell + CELL_LIGHTING);
+    if data == 0 {
+        return handled(true);
+    }
+    a.set_result(e, 1.0);
+    let int = f64_to_i32(f64::from(value));
+    match which {
+        0 => e.mem.set_u8(data, int as u8),
+        1 => e.mem.set_u8(data + 1, int as u8),
+        2 => e.mem.set_u8(data + 2, int as u8),
+        3 => e.mem.set_u8(data + 4, int as u8),
+        4 => e.mem.set_u8(data + 5, int as u8),
+        5 => e.mem.set_u8(data + 6, int as u8),
+        6 => e.mem.set_u32(data + 0x14, int as u32),
+        7 => e.mem.set_u32(data + 0x18, int as u32),
+        8 => e.mem.set_f32(data + 0x1c, value),
+        9 => e.mem.set_u8(data + 8, int as u8),
+        10 => e.mem.set_u8(data + 9, int as u8),
+        11 => e.mem.set_u8(data + 0xa, int as u8),
+        12 => e.mem.set_f32(data + 0xc, value),
+        13 => e.mem.set_f32(data + 0x10, value),
+        14 => e.mem.set_f32(data + 0x24, value),
+        _ => e.mem.set_f32(data + 0x20, value),
+    }
+    console_echo(
+        e,
+        "SetInteriorLightingTraitNumeric %d >> %.2f",
+        &args![which, f64::from(value)],
+    );
     handled(true)
 }
 
@@ -394,7 +361,7 @@ const SHADER_DATA: u32 = 0x18;
 const SHADER_TRAITS: u32 = 77;
 const SHADER_ADDON_MODELS: u32 = 61;
 
-// Translated from JohnnyGuitar NVSE 5.28 (c87905e), JG/functions/fn_form.cpp: SwapRGB.
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_form.cpp: SwapRGB.
 /// `0xRRGGBB` to the game's `0xBBGGRR` (and back); the top byte dropped.
 fn swap_rgb(rgb: u32) -> u32 {
     let r = (rgb >> 16) & 0xff;
@@ -403,7 +370,7 @@ fn swap_rgb(rgb: u32) -> u32 {
     (b << 16) + (g << 8) + r
 }
 
-// Translated from JohnnyGuitar NVSE 5.28 (c87905e), JG/functions/fn_form.cpp:
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_form.cpp:
 // Cmd_SetEffectShaderTraitNumeric_Execute.
 /// The effect shader's data word of the trait (0 to 76) set from the value: the flags byte, a
 /// colour given as `0xRRGGBB`, a whole number, the debris whose form id the value is (left as it

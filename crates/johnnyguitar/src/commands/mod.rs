@@ -5,7 +5,12 @@
 
 use engine_core::prelude::*;
 
+pub mod fn_dial;
+pub mod fn_event;
+pub mod fn_form;
+pub mod fn_gameplay;
 pub mod fn_math;
+pub mod fn_ui;
 pub mod fn_utility;
 
 /// A module's built commands: opcode, execute, and the condition eval of a command a condition can
@@ -14,7 +19,14 @@ pub type Handlers = &'static [(u32, AbiFn, Option<AbiFn>)];
 
 /// Every module's list.
 pub fn all() -> impl Iterator<Item = &'static (u32, AbiFn, Option<AbiFn>)> {
-    fn_math::COMMANDS.iter().chain(fn_utility::COMMANDS)
+    fn_math::COMMANDS
+        .iter()
+        .chain(fn_utility::COMMANDS)
+        .chain(fn_form::COMMANDS)
+        .chain(fn_gameplay::COMMANDS)
+        .chain(fn_ui::COMMANDS)
+        .chain(fn_dial::COMMANDS)
+        .chain(fn_event::COMMANDS)
 }
 
 /// How many commands are built.

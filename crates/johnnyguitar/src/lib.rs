@@ -37,6 +37,7 @@
 pub mod commands;
 #[rustfmt::skip]
 pub mod slots;
+pub mod systems;
 pub mod table;
 pub mod vtables;
 pub mod world_to_screen;
@@ -220,6 +221,7 @@ pub fn install(e: &mut Engine) {
         // without the DLL.
         table::install(e);
         commands::install(e);
+        systems::install(e);
         // JohnnyPatches::Init installs it whenever JohnnyGuitar is loaded.
         e.on_site(CAMERA_SITE, world_to_screen::camera_site);
     }
@@ -393,6 +395,7 @@ fn temporary_site(e: &mut Engine, w: &[u32]) -> Option<u32> {
 /// takes in memory), and, after conflicts, JG's console line ("mod", or "slop" one time in a
 /// thousand, by the game's random number).
 fn listener(e: &mut Engine, m: &nvse::plugins::Message) {
+    systems::on_message(e, m.kind);
     if m.kind != nvse::plugins::msg::DEFERRED_INIT {
         return;
     }

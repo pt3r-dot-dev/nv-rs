@@ -320,10 +320,17 @@ pub fn fn_0066ee10(e: &mut Engine, index: u32) -> bool {
 /// with the owner, the actor value, both values' bits and the last word; it runs the health and
 /// crippled-limb events and then makes the call itself, passing the values' bits as they are (no
 /// x87 load): an answer does that. While the hook has no user: one load.
+///
+/// The seam after the info lookup (`0x66EE58`, JohnnyGuitar NVSE's `OnAVChange`, which replaces
+/// the call), when there is an info: words the owner, the actor value and both values' bits; the
+/// answer is not read. Asked only while JohnnyGuitar's events are in ([`Engine::jg_events`]).
 pub fn fn_0066ee50(e: &mut Engine, owner: u32, index: u32, old: f32, delta: f32, extra: u32) {
     let info = info_of(e, index);
     if info == 0 {
         return;
+    }
+    if e.jg_events() {
+        e.site(0x0066_ee58, &[owner, index, old.to_bits(), delta.to_bits()]);
     }
     let info = Ptr::<ActorValueInfo>::new(info);
     if e.get(info, ActorValueInfo::pModifiedCallback) == 0 {
@@ -1586,6 +1593,46 @@ mod b019_tests {
         assert_eq!(
             calls(&e, 0x00ab_0054),
             vec![vec![1, 6, quiet, 2.0f32.to_bits(), 9]]
+        );
+    }
+
+    thread_local! {
+        static JG_SEEN: std::cell::RefCell<Vec<Vec<u32>>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    /// The seam after the info lookup (`0x66EE58`, JohnnyGuitar's `OnAVChange`): with JG's events
+    /// off it is not asked; on, it is asked with the owner, the actor value and the values' bits
+    /// for a value that has an info (with or without a callback) and goes on to the callback;
+    /// for one without an info it is not asked.
+    #[test]
+    fn the_change_report_asks_the_jg_seam_after_the_info_lookup() {
+        use engine_core::extend::{Owner, SiteSlot};
+        let mut e = engine();
+        let i = info(&mut e, 6);
+        e.on_site(SiteSlot::new(Owner::JohnnyGuitar, 0x0066_ee58), |_, a| {
+            JG_SEEN.with(|s| s.borrow_mut().push(a.to_vec()));
+            Some(1)
+        });
+        e.call(0x0066_ee50, &args![1u32, 6u32, 1.0f32, 2.0f32, 9u32]);
+        assert!(JG_SEEN.with(|s| s.borrow().is_empty()), "events off");
+        e.set_jg_events(true);
+        e.call(0x0066_ee50, &args![1u32, 6u32, 1.0f32, 2.0f32, 9u32]);
+        e.call(0x0066_ee50, &args![1u32, 7u32, 1.0f32, 2.0f32, 9u32]);
+        assert_eq!(
+            JG_SEEN.with(|s| s.take()),
+            [vec![1, 6, 1.0f32.to_bits(), 2.0f32.to_bits()]]
+        );
+        e.mem.set_u32(i + 0x54, 0x00ab_0054);
+        e.register(0x00ab_0054, |_, _| Ret::default());
+        e.call_log = Some(vec![]);
+        e.call(0x0066_ee50, &args![1u32, 6u32, 3.0f32, 4.0f32, 9u32]);
+        assert_eq!(
+            JG_SEEN.with(|s| s.take()),
+            [vec![1, 6, 3.0f32.to_bits(), 4.0f32.to_bits()]]
+        );
+        assert_eq!(
+            calls(&e, 0x00ab_0054),
+            vec![vec![1, 6, 3.0f32.to_bits(), 4.0f32.to_bits(), 9]]
         );
     }
 

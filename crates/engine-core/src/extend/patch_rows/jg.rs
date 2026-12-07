@@ -1,8 +1,10 @@
 //! JohnnyGuitar NVSE's seams and wraps: its editor-id restoration (`internal/JG/
-//! EditorIDRestoration.cpp`, `InitHooks`), the first piece of JohnnyGuitar built in. Rows by
-//! address, owner `super::JG`, step "jg-edid"; the handlers are `crates/johnnyguitar`'s, in with
-//! its row ("JohnnyGuitar's editor ids"). The vtable slots it writes (its getter and setter on the
-//! form classes' +0x130 / +0x134, the nine classes that store a name wrapped) need no row.
+//! EditorIDRestoration.cpp`, `InitHooks`), the first piece of JohnnyGuitar built in, step
+//! "jg-edid", and the seams of its events (`JG/events/JohnnyEvents.cpp`), step "jg-events". Rows by
+//! address, owner `super::JG`; the handlers are `crates/johnnyguitar`'s, in with its rows
+//! ("JohnnyGuitar's editor ids", "JohnnyGuitar installed"). The vtable slots it writes (its getter
+//! and setter on the form classes' +0x130 / +0x134, the nine classes that store a name wrapped,
+//! `SleepWaitMenu`'s click handler) need no row.
 //!
 //! Step "jg-systems": the game seams of the JohnnyGuitar systems its setters fill (map marker
 //! icons, reputation icons, NPC accuracy, dialogue response overrides; `JohnnyPatches::Init`),
@@ -24,6 +26,16 @@ const fn systems(addr: u32) -> Entry {
         addr,
         owners: JG,
         step: "jg-systems",
+    }
+}
+
+/// A seam of its events (`JG/events/JohnnyEvents.cpp`, `Hooks::Init`), in with JohnnyGuitar answering
+/// "installed"; each translation reads [`crate::Engine::jg_events`] before asking it.
+const fn event(addr: u32) -> Entry {
+    Entry {
+        addr,
+        owners: JG,
+        step: "jg-events",
     }
 }
 
@@ -80,18 +92,43 @@ pub(in super::super) const SITES: &[Entry] = &[
     row(0x0061_a243),
     // `ReplaceCall(0x61DA92, hk_GetFormEditorID)`: `TESTopicInfo::GetFormDetailedString` 0061d950.
     row(0x0061_da92),
+    // `ReplaceCall(0x66EE58, OnAVChange)`: the actor value's info lookup in the change report
+    // 0066ee50; the event after it, when there is an info.
+    event(0x0066_ee58),
     // `ReplaceCall(0x66FF57, hk_SetFormEditorID)`: `ActorValueInfo`'s constructor (0066fe40).
     row(0x0066_ff57),
     // `ReplaceCall(.., GetNameForConsole)`: the console's selected reference
-    // (`InterfaceManager::DisplayCurrentPickRef` 00710ad0, `MenuConsole::Idle` 0071b210).
+    // (`InterfaceManager::DisplayCurrentPickRef` 00710ad0; `MenuConsole::Idle` below).
     row(0x0071_0bfc),
+    // `OnKeyboardControllerSelectionChangeHook<0x715CD5>`: `InterfaceManager::GetDefaultFocus`
+    // 00715ca0's focus change (`00715860`) ...
+    event(0x0071_5cd5),
+    // ... and `<0x718059>`: `InterfaceManager::DoGamepad` 00717f80's.
+    event(0x0071_8059),
+    // `GetNameForConsole` again: `MenuConsole::Idle` 0071b210.
     row(0x0071_b748),
+    // `ReplaceCall(0x776010, OnCrosshair)`: `HUDMainMenu::SetInfoForRef` 00775a00's target type
+    // (`00579280`).
+    event(0x0077_6010),
     // `ExtraMarkerIcons::Install` (`0x79D330` NOPs, the call at `0x79D332`): the world map marker's
     // icon path in `MapMenu::UpdateWorldMap` 0079cdb0.
     systems(0x0079_d330),
     // `DialogueResponseOverride::Install`'s `WriteRelJump(0x83D413, ..)`: the `DialogueResponse`
     // constructor's (0083d280) `RET 0x14`.
     systems(0x0083_d413),
+    // `ReplaceCall(0x870244, OnRenderGameModeUpdate)` and `(0x8702A9, OnRenderRenderedMenuUpdate)`:
+    // the world render (`008706b0`) of `Main::Swap` 0086ff70, in game mode and in rendered menu mode.
+    event(0x0087_0244),
+    event(0x0087_02a9),
+    // `ReplaceCall(0x880842, OnAVChangeModeSet)`: `Actor::SetActorValueF` 00880700's change report
+    // (`0066ee50`), made in "set" mode.
+    event(0x0088_0842),
+    // `ReplaceCall(0x89F49F, OnDying)`: `Actor::Kill` 0089d900's last sound handle destructor on its
+    // common tail.
+    event(0x0089_f49f),
+    // `ReplaceCall(0x943748, OnRenderGamePreUpdate)`: `PlayerCharacter::Update` 0093e860's dialogue
+    // test (`007050d0`).
+    event(0x0094_3748),
     // `WriteRelJump(0xC5244A, NiCameraGetAltHook)` (WorldToScreen.cpp): the camera copy at the end of
     // `BSSceneGraph::SetCameraFOV` 00c52020, with JohnnyGuitar answering "installed".
     row(0x00c5_244a),

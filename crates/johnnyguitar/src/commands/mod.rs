@@ -39,6 +39,7 @@ pub fn install(e: &mut Engine) {
     for &(opcode, execute, eval) in all() {
         crate::table::set_handlers(e, opcode, execute, eval);
     }
+    fn_event::install(e);
 }
 
 /// `Script::GetConsoleOuput` (`005E23F0`, `cdecl`: the running line's console flag, the thread's

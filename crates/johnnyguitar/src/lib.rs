@@ -396,6 +396,7 @@ fn temporary_site(e: &mut Engine, w: &[u32]) -> Option<u32> {
 /// thousand, by the game's random number).
 fn listener(e: &mut Engine, m: &nvse::plugins::Message) {
     systems::on_message(e, m.kind);
+    commands::fn_event::events::message(e, m);
     if m.kind != nvse::plugins::msg::DEFERRED_INIT {
         return;
     }

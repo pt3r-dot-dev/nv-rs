@@ -1,8 +1,14 @@
 //! JohnnyGuitar NVSE's seams and wraps: its editor-id restoration (`internal/JG/
-//! EditorIDRestoration.cpp`, `InitHooks`), the first piece of JohnnyGuitar built in. Rows by
-//! address, owner `super::JG`, step "jg-edid"; the handlers are `crates/johnnyguitar`'s, in with
-//! its row ("JohnnyGuitar's editor ids"). The vtable slots it writes (its getter and setter on the
-//! form classes' +0x130 / +0x134, the nine classes that store a name wrapped) need no row.
+//! EditorIDRestoration.cpp`, `InitHooks`), the first piece of JohnnyGuitar built in, step
+//! "jg-edid", and the seams of its events (`JG/events/JohnnyEvents.cpp`), step "jg-events". Rows by
+//! address, owner `super::JG`; the handlers are `crates/johnnyguitar`'s, in with its rows
+//! ("JohnnyGuitar's editor ids", "JohnnyGuitar installed"). The vtable slots it writes (its getter
+//! and setter on the form classes' +0x130 / +0x134, the nine classes that store a name wrapped,
+//! `SleepWaitMenu`'s click handler) need no row.
+//!
+//! Step "jg-systems": the game seams of the JohnnyGuitar systems its setters fill (map marker
+//! icons, reputation icons, NPC accuracy, dialogue response overrides; `JohnnyPatches::Init`),
+//! installed while JohnnyGuitar answers "installed".
 
 use super::super::Entry;
 use super::JG;
@@ -12,6 +18,24 @@ const fn row(addr: u32) -> Entry {
         addr,
         owners: JG,
         step: "jg-edid",
+    }
+}
+
+const fn systems(addr: u32) -> Entry {
+    Entry {
+        addr,
+        owners: JG,
+        step: "jg-systems",
+    }
+}
+
+/// A seam of its events (`JG/events/JohnnyEvents.cpp`, `Hooks::Init`), in with JohnnyGuitar answering
+/// "installed"; each translation reads [`crate::Engine::jg_events`] before asking it.
+const fn event(addr: u32) -> Entry {
+    Entry {
+        addr,
+        owners: JG,
+        step: "jg-events",
     }
 }
 
@@ -39,6 +63,9 @@ pub(in super::super) const SITES: &[Entry] = &[
     // `TESObjectCELL::SaveRenderFailureData` 005586e0, the reference's +0x130 (0055d480), its
     // `GetFormDetailedString` (0055d540), `InitItem` 0055d760 (three).
     row(0x0048_6903),
+    // `NPCAccuracy::Install`'s `ReplaceCall(0x524019, ..)`: FireWeapon's (00523150) call of the
+    // actor's stat 2 (008b0dd0) for the gun spread, its answer times the multipliers.
+    systems(0x0052_4019),
     row(0x0055_8796),
     row(0x0055_d498),
     row(0x0055_d683),
@@ -47,16 +74,64 @@ pub(in super::super) const SITES: &[Entry] = &[
     row(0x0055_e0cc),
     // `ReplaceCall(0x58D7BC, hk_SetFormEditorID)`: `BGSDefaultObjectManager`'s constructor.
     row(0x0058_d7bc),
+    // `ExtraReputationIcons::Install`'s call detours: the level box's icon (`006167d0`, both
+    // paths of 006155f0) ...
+    systems(0x0061_56a2),
+    systems(0x0061_56fb),
+    // ... and the change messages' icon setting strings (`00403df0`) in AddReputationExact
+    // 00615730, RemoveReputationExact 00615a00, AddReputation 00615c90, RemoveReputation 00615fa0.
+    systems(0x0061_5855),
+    systems(0x0061_594c),
+    systems(0x0061_5b19),
+    systems(0x0061_5c04),
+    systems(0x0061_5e06),
+    systems(0x0061_5f0b),
+    systems(0x0061_610a),
+    systems(0x0061_6203),
     // `PatchMemoryNop(0x61A243, 5)`: the default topics' hand registration (0061a040).
     row(0x0061_a243),
     // `ReplaceCall(0x61DA92, hk_GetFormEditorID)`: `TESTopicInfo::GetFormDetailedString` 0061d950.
     row(0x0061_da92),
+    // `ReplaceCall(0x66EE58, OnAVChange)`: the actor value's info lookup in the change report
+    // 0066ee50; the event after it, when there is an info.
+    event(0x0066_ee58),
     // `ReplaceCall(0x66FF57, hk_SetFormEditorID)`: `ActorValueInfo`'s constructor (0066fe40).
     row(0x0066_ff57),
     // `ReplaceCall(.., GetNameForConsole)`: the console's selected reference
-    // (`InterfaceManager::DisplayCurrentPickRef` 00710ad0, `MenuConsole::Idle` 0071b210).
+    // (`InterfaceManager::DisplayCurrentPickRef` 00710ad0; `MenuConsole::Idle` below).
     row(0x0071_0bfc),
+    // `OnKeyboardControllerSelectionChangeHook<0x715CD5>`: `InterfaceManager::GetDefaultFocus`
+    // 00715ca0's focus change (`00715860`) ...
+    event(0x0071_5cd5),
+    // ... and `<0x718059>`: `InterfaceManager::DoGamepad` 00717f80's.
+    event(0x0071_8059),
+    // `GetNameForConsole` again: `MenuConsole::Idle` 0071b210.
     row(0x0071_b748),
+    // `ReplaceCall(0x776010, OnCrosshair)`: `HUDMainMenu::SetInfoForRef` 00775a00's target type
+    // (`00579280`).
+    event(0x0077_6010),
+    // `ExtraMarkerIcons::Install` (`0x79D330` NOPs, the call at `0x79D332`): the world map marker's
+    // icon path in `MapMenu::UpdateWorldMap` 0079cdb0.
+    systems(0x0079_d330),
+    // `DialogueResponseOverride::Install`'s `WriteRelJump(0x83D413, ..)`: the `DialogueResponse`
+    // constructor's (0083d280) `RET 0x14`.
+    systems(0x0083_d413),
+    // `ReplaceCall(0x870244, OnRenderGameModeUpdate)` and `(0x8702A9, OnRenderRenderedMenuUpdate)`:
+    // the world render (`008706b0`) of `Main::Swap` 0086ff70, in game mode and in rendered menu mode.
+    event(0x0087_0244),
+    event(0x0087_02a9),
+    // `ReplaceCall(0x880842, OnAVChangeModeSet)`: `Actor::SetActorValueF` 00880700's change report
+    // (`0066ee50`), made in "set" mode.
+    event(0x0088_0842),
+    // `ReplaceCall(0x89F49F, OnDying)`: `Actor::Kill` 0089d900's last sound handle destructor on its
+    // common tail.
+    event(0x0089_f49f),
+    // `ReplaceCall(0x943748, OnRenderGamePreUpdate)`: `PlayerCharacter::Update` 0093e860's dialogue
+    // test (`007050d0`).
+    event(0x0094_3748),
+    // `WriteRelJump(0xC5244A, NiCameraGetAltHook)` (WorldToScreen.cpp): the camera copy at the end of
+    // `BSSceneGraph::SetCameraFOV` 00c52020, with JohnnyGuitar answering "installed".
+    row(0x00c5_244a),
 ];
 
 /// The wraps.

@@ -358,6 +358,20 @@ const UNREAD: &[Row] = &[
         N(2),
         "a storing class's own SetEditorID (vtable +0x134, thiscall: the form and the text)",
     ),
+    (
+        "johnnyguitar",
+        "commands/mod.rs",
+        "PRINT_LINE",
+        AtLeast(1),
+        "Interface::PrintLine (00703C00, cdecl): the format, then its arguments",
+    ),
+    (
+        "johnnyguitar",
+        "commands/fn_event/events.rs",
+        "original",
+        N(3),
+        "SleepWaitMenu's click handler as its vtable slot held it (010763B8, thiscall: the menu, the tile id, the tile)",
+    ),
 ];
 
 /// The source folder of extender crate `name` (`jip`, `nvse`, ...); `NV_<NAME>_SRC=FOLDER`

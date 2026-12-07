@@ -3654,7 +3654,7 @@ const COVERING_MENUS: [u32; 8] = [0x41e, 0x3f6, 0x424, 0x432, 0x438, 0x439, 0x43
 /// Not translated: the stack-cookie check at the end (`00ec408c`).
 ///
 /// The seams before the two world updates (`0x870244` in game mode, `0x8702A9` in rendered menu
-/// mode: JohnnyGuitar's `OnRenderGameModeUpdate` and `OnRenderRenderedMenuUpdate`, its events
+/// mode: JohnnyGuitar's `HandleRenderGameEvent` and `HandleRenderMenuEvent`, its events
 /// before the call): words the call's own; no answer read, the call made either way. Asked only
 /// while JG's events are in.
 pub fn fn_0086ff70(e: &mut Engine, this: Ptr) {

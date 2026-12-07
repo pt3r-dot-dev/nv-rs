@@ -934,13 +934,9 @@ pub fn fn_0093a850(e: &mut Engine, this: Ptr<PlayerCharacter>, actor_value: u32,
 }
 
 /// The value of `actor_value` the `ActorValueOwner` base reports (its virtual
-/// `+0xC`), or 0 when `0066ee10` says the value does not apply. With JohnnyGuitar's
-/// events in ([`Engine::jg_events`]) it is read either way: JG nops the branch after
-/// `0066ee10` in the eight changers (`PatchMemoryNop(.., 2)` at 0x93A90A, 0x93AA2A,
-/// 0x93AECE, 0x93B001, 0x93B15D, 0x93B2B0, 0x93B47A and 0x93B87D, the last also in
-/// [`read_then_fatigue_floor`]), keeping the call.
+/// `+0xC`), or 0 when `0066ee10` says the value does not apply.
 fn owner_actor_value_or_zero(e: &mut Engine, this: Ptr<PlayerCharacter>, actor_value: u32) -> f32 {
-    if e.call(0x0066_ee10, &args![actor_value]).bool() || e.jg_events() {
+    if e.call(0x0066_ee10, &args![actor_value]).bool() {
         e.vcall(
             this.addr() + ACTOR_VALUE_OWNER_BASE,
             0xc,
@@ -1563,7 +1559,7 @@ fn read_then_fatigue_floor(
     actor_value: u32,
     delta: &mut f32,
 ) -> f32 {
-    if !e.call(0x0066_ee10, &args![actor_value]).bool() && !e.jg_events() {
+    if !e.call(0x0066_ee10, &args![actor_value]).bool() {
         return 0.0;
     }
     let old = e
@@ -5716,7 +5712,7 @@ fn update_in_frame(e: &mut Engine, this: Ptr<PlayerCharacter>, delta: f32, frame
         e.call(0x0089_50f0, &args![animation_first_person, value]);
         let value = e.call(0x0050_8070, &args![animation_third_person]).f32();
         e.call(0x004c_0c90, &args![animation_first_person, value]);
-        // Seam (JohnnyGuitar's `OnRenderGamePreUpdate`, `ReplaceCall(0x943748, ..)` over the
+        // Seam (JohnnyGuitar's `HandlePreRenderEvent`, `WriteRelCall(0x943748, ..)` over the
         // dialogue test): no words, no answer read. Asked only while JG's events are in.
         if e.jg_events() {
             e.site(0x0094_3748, &[]);
@@ -17090,7 +17086,7 @@ mod tests {
         assert_eq!(game_calls(jip_patches::INSTALLED, false), 1);
     }
 
-    /// JohnnyGuitar's `OnRenderGamePreUpdate` seam (0x943748): asked with no words right before
+    /// JohnnyGuitar's `HandlePreRenderEvent` seam (0x943748): asked with no words right before
     /// the dialogue test (`007050d0`), only while JG's events are in.
     #[test]
     fn update_asks_the_jg_pre_update_seam_before_the_dialogue_test() {

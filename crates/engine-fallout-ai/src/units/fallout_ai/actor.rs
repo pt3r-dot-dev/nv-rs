@@ -1434,12 +1434,9 @@ fn owner_of(actor: u32) -> u32 {
 }
 
 /// The base value of actor value `index` (the owner's virtual `+0xc`), or
-/// `0.0` when `0066ee10` says the value has none. With JohnnyGuitar's events in
-/// ([`Engine::jg_events`]) the value is read either way: JG nops the branch after
-/// `0066ee10` (`PatchMemoryNop(.., 2)` at 0x88071A, 0x8809C6, 0x880B53, 0x880CE6,
-/// 0x880E83, 0x881026, 0x8811B3 and 0x881397, the eight callers below), keeping the call.
+/// `0.0` when `0066ee10` says the value has none.
 fn base_actor_value(e: &mut Engine, this: Ptr<Actor>, index: u32) -> f32 {
-    if e.call(ACTOR_VALUE_HAS_BASE, &args![index]).bool() || e.jg_events() {
+    if e.call(ACTOR_VALUE_HAS_BASE, &args![index]).bool() {
         e.vcall(this.addr() + ACTOR_VALUE_OWNER, 0xc, &args![index])
             .f32()
     } else {
@@ -2182,13 +2179,10 @@ pub fn fn_00880700(e: &mut Engine, this: Ptr<Actor>, index: u32, amount: f32) {
         let process = actor_process(e, this);
         e.vcall(process.addr(), 0x3b0, &args![index]);
     }
-    let words = args![owner_of(this.addr()), index, base, amount, 0u32];
-    // Seam (JohnnyGuitar's `OnAVChangeModeSet`, `ReplaceCall(0x880842, ..)`): the report's words;
-    // an answer means it made the report itself (in "set" mode). Asked only while JG's events are in.
-    if e.jg_events() && e.site(0x0088_0842, &words).is_some() {
-        return;
-    }
-    e.call(ACTOR_VALUE_CHANGED, &words);
+    e.call(
+        ACTOR_VALUE_CHANGED,
+        &args![owner_of(this.addr()), index, base, amount, 0u32],
+    );
 }
 
 // Translated from 00880850 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -7035,63 +7029,6 @@ mod tests_block2 {
             0,
         ];
         assert_eq!(report.borrow()[2], expected);
-    }
-
-    thread_local! {
-        static JG_SET_SEEN: RefCell<Vec<Vec<u32>>> = const { RefCell::new(Vec::new()) };
-    }
-
-    /// JohnnyGuitar's events: with them off, a value `0066ee10` gives no callback reports 0 as
-    /// the old value and the seam at `0x880842` is not asked; on, the old value is read anyway
-    /// (its nopped branch at 0x88071A) and the seam gets the report's words, its answer standing
-    /// for the report (none made here), no answer leaving the report to the exe's call.
-    #[test]
-    fn float_actor_value_change_reads_the_old_value_and_asks_the_jg_seam() {
-        use engine_core::extend::{Owner, SiteSlot};
-        let mut e = new_engine();
-        e.set_global(0x0101_2070, 1.0f64);
-        let actor = actor(&mut e, &[0x490, 0x360]);
-        give_owner(&mut e, actor, &[0xc]);
-        give_process(&mut e, actor, &[0x3b0]);
-        e.register(ACTOR_VALUE_HAS_BASE, |_, _| ret(0));
-        e.register(slot(OWNER_VTABLE, 0xc), |_, _| 8.0f32.into_ret());
-        e.register(ACTOR_VALUE_HAS_FLAG, |_, _| ret(0));
-        record(&mut e, slot(VTABLE, 0x490), Ret::default());
-        record(&mut e, slot(PROCESS_VTABLE, 0x3b0), Ret::default());
-        let report = record(&mut e, ACTOR_VALUE_CHANGED, Ret::default());
-        e.on_site(SiteSlot::new(Owner::JohnnyGuitar, 0x0088_0842), |_, a| {
-            JG_SET_SEEN.with(|s| s.borrow_mut().push(a.to_vec()));
-            (a[1] == 6).then_some(0)
-        });
-        let owner = actor.addr() + 0xa4;
-        e.call(0x0088_0700, &args![actor, 5u32, 20.0f32]);
-        assert_eq!(report.borrow()[0], vec![owner, 5, 0, 20.0f32.to_bits(), 0]);
-        assert!(JG_SET_SEEN.with(|s| s.borrow().is_empty()), "events off");
-        e.set_jg_events(true);
-        e.call(0x0088_0700, &args![actor, 5u32, 20.0f32]);
-        let read = vec![owner, 5, 8.0f32.to_bits(), 20.0f32.to_bits(), 0];
-        assert_eq!(report.borrow()[1], read);
-        e.call(0x0088_0700, &args![actor, 6u32, 20.0f32]);
-        assert_eq!(report.borrow().len(), 2, "the answer made the report");
-        assert_eq!(
-            JG_SET_SEEN.with(|s| s.take()),
-            [read, vec![owner, 6, 8.0f32.to_bits(), 20.0f32.to_bits(), 0]]
-        );
-    }
-
-    /// The other seven changers read the old value through the same helper: with JG's events on
-    /// and no callback, `0088_0950` reports the owner's value as the old one.
-    #[test]
-    fn integer_change_reads_the_old_value_with_jg_events() {
-        let mut e = new_engine();
-        let (this, source, report, _, _, _) = change_fixture(&mut e);
-        record(&mut e, slot(PROCESS_VTABLE, 0x3a4), Ret::default());
-        e.register(ACTOR_VALUE_HAS_BASE, |_, _| ret(0));
-        e.call(0x0088_0950, &args![this, 0x10u32, -4i32, source]);
-        assert_eq!(report.borrow()[0][2], 0);
-        e.set_jg_events(true);
-        e.call(0x0088_0950, &args![this, 0x10u32, -4i32, source]);
-        assert_eq!(report.borrow()[1][2], 3.0f32.to_bits());
     }
 
     // ---- 00880850 / 00880890 ----

@@ -63,3 +63,15 @@ pub fn console_print(e: &mut Engine, format: &[u8], words: &[u32]) {
         e.call(PRINT_LINE, &all);
     });
 }
+
+/// The 5.28 release's `if (IsConsoleMode()) Console_Print(format, ...)` (its copy of xNVSE's
+/// `GameAPI.cpp`): `IsConsoleMode` is the running line's console flag alone (`TLSData::
+/// bConsoleOutput`, the TLS byte +0x268 that `005E23F0` reads), and `Console_Print` prints through
+/// the console (`ConsoleManager::GetSingleton(true)->Print`, [`nvse::commands::console_print`])
+/// without `PrintLine`'s checks; the words as in [`console_print`].
+pub fn console_echo(e: &mut Engine, format: &str, words: &[u32]) {
+    if e.call(CONSOLE_OUTPUT, &args![]).u32() & 0xff == 0 {
+        return;
+    }
+    nvse::commands::console_print(e, format, words);
+}
